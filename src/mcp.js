@@ -41,10 +41,11 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
     const said = flowsOf(context);
     const { view, code } = engine.show(id, user);
     const choices = view.actions.map(({ name, label, fields, final, blocked }) => {
-      const notes = [fields.length && `needs ${fields.map(({ name: field, type }) => (Array.isArray(type) ? `${field}: ${type.join(" or ")}` : field)).join(", ")}`, final && "only on the card", blocked && "not possible now"].filter(Boolean);
+      const notes = [fields.length && `needs ${fields.map(({ name: field, type }) => (Array.isArray(type) ? `${field}: ${type.join(" or ")}` : field)).join(", ")}, which you pass with flows_propose`, final && "only on the card", blocked && "not possible now"].filter(Boolean);
       return `- ${name}: ${label}${notes.length ? ` (${notes.join("; ")})` : ""}`;
     });
-    const words = [`${view.flow}: ${view.title}`, view.text, choices.length && `The person can choose:\n${choices.join("\n")}\nWait for them. Don't choose for them.`, `Run ${view.run}, step ${view.step}.`];
+    const proposed = view.draft && `Proposed for ${view.draft.action}: ${JSON.stringify(Object.fromEntries(view.draft.fields.map(({ name, value }) => [name, value])))}. The card shows this. The person confirms it there.`;
+    const words = [`${view.flow}: ${view.title}`, view.text, choices.length && `The person can choose:\n${choices.join("\n")}\nWait for them. Don't choose for them.`, proposed, `Run ${view.run}, step ${view.step}.`];
     return { content: [{ type: "text", text: words.filter(Boolean).join("\n\n") }], structuredContent: { view }, ...(said && said.proof !== true ? {} : { _meta: { [CODE]: code } }) };
   }
 
@@ -78,7 +79,7 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
     }
     const server = new McpServer(
       { name: NAME, version: VERSION },
-      { instructions: "These tools run flows: fixed steps that an AI client follows. Some steps need a person. A run stops at a card when a person has to decide. Never decide for the person: show them the card, or tell them what it says and what they can choose. Choices marked \"only on the card\" can't be passed on as text." , extensions: [flowsExtension({ engine, userOf, onProblem })] },
+      { instructions: "These tools run flows: fixed steps that an AI client follows. Some steps need a person. A run stops at a card when a person has to decide. Never decide for the person: show them the card, or tell them what it says and what they can choose. A card has no boxes to type in. When a choice needs values, ask the person in the chat, pass what they said with flows_propose, and let them confirm on the card. Never make values up. Choices marked \"only on the card\" can't be passed on as text." , extensions: [flowsExtension({ engine, userOf, onProblem })] },
     );
     server.registerResource("card", CARD, { mimeType: CARD_TYPE, description: "Shows the card of a run." }, async () => ({ contents: [{ uri: CARD, mimeType: CARD_TYPE, text: page, _meta: { ui: { prefersBorder: true } } }] }));
 
@@ -126,6 +127,17 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
       "flows_open",
       { title: "Open a run", description: "Shows the card of a run.", inputSchema: fromJsonSchema({ type: "object", properties: { run: RUN.run }, required: ["run"], additionalProperties: false }), annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }, _meta: ui },
       answer(async ({ run }, user, context) => shown(run, user, context)),
+    );
+    server.registerTool(
+      "flows_propose",
+      {
+        title: "Propose values for a choice",
+        description: "Passes on the values the person gave in the chat for one choice of a card, such as a reason or a new amount. It chooses nothing: the card shows the values, and the person confirms them there. A value you leave out stays as the card shows it. Only pass what the person said.",
+        inputSchema: fromJsonSchema({ type: "object", properties: RUN, required: ["run", "step", "action", "data"], additionalProperties: false }),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        _meta: ui,
+      },
+      answer(({ run, step, action, data }, user, context) => (engine.propose({ run, step, action, data, user }), shown(run, user, context))),
     );
     server.registerTool(
       "flows_answer",
