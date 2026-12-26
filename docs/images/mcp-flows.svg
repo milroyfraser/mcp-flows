@@ -43,7 +43,8 @@
 
   <!-- Header -->
   <text class="h1" x="60" y="64">Flows</text>
-  <text class="tag" x="60" y="98">Flows an AI follows and a person approves. Tested like software, run on low-cost AI models.</text>
+  <text class="tag" x="60" y="96">Flows an AI follows, step by step. A step can stop for a person where the flow says so.</text>
+  <text class="tag" x="60" y="121">Tested like software, run on low-cost AI models.</text>
 
   <!-- The flow -->
   <rect class="out" x="40" y="136" width="1120" height="244" rx="18"/>

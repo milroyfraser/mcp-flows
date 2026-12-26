@@ -25,7 +25,7 @@ Sources are in [sources.md](sources.md), as [S1], [S2] and so on. The decisions 
 
 ## Abstract
 
-This proposal adds flows to MCP as an extension. A flow is a fixed map of steps that an AI client follows and a person approves. Technically it is a state machine, drawn as a graph.
+This proposal adds flows to MCP as an extension. A flow is a fixed map of steps that an AI client follows. A step can stop for a person where the flow says so. Technically it is a state machine, drawn as a graph.
 
 The server owns the map and every run of it, and decides each move. The client shows the step a run is at, and sends back what the person chose. The model may start a flow, read a step and explain it. It doesn't choose the path.
 
@@ -64,7 +64,7 @@ The parts of this section are numbered. In this document, "section 7" means part
 
 ### 1. What a flow is
 
-A flow is a fixed map of steps that an AI client follows and a person approves. Technically it is a state machine, drawn as a graph.
+A flow is a fixed map of steps that an AI client follows. A step can stop for a person where the flow says so. Technically it is a state machine, drawn as a graph.
 
 - The **server** owns the map and every run of it. It decides each move.
 - The **client** shows the current step and sends back what the person chose.

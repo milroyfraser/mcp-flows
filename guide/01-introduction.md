@@ -7,11 +7,11 @@
 
 ## Introduction
 
-Flows an AI follows and a person approves. Tested like software, run on low-cost AI models.
+Flows an AI follows, step by step. A step can stop for a person where the flow says so. Tested like software, run on low-cost AI models.
 
 ## What a flow is
 
-A flow is a fixed map of steps that an AI client follows and a person approves. Technically it is a state machine, drawn as a graph.
+A flow is a fixed map of steps that an AI client follows. A step can stop for a person where the flow says so. Technically it is a state machine, drawn as a graph.
 
 The flow says exactly where a person is needed. Everything else runs at machine speed. Code does the exact work, such as sums and payments. A person decides on a card, which is a small screen with the facts and a few buttons. The AI client starts the flow and explains what is on the card. It doesn't choose the path.
 

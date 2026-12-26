@@ -2,7 +2,7 @@
   "name": "mcp-flows",
   "version": "0.0.0",
   "private": true,
-  "description": "Flows an AI follows and a person approves. Tested like software, run on low-cost AI models.",
+  "description": "Flows an AI follows, step by step. A step can stop for a person where the flow says so. Tested like software, run on low-cost AI models.",
   "license": "Apache-2.0",
   "type": "module",
   "exports": "./src/index.js",
