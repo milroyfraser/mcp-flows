@@ -140,9 +140,11 @@ const MIGRATIONS = [
   { id: "2026-12-26-handed", up: (db) => db.exec("ALTER TABLE runs ADD COLUMN handed_by TEXT") },
   // The roles whose marked choices were given away: the ones that person held then, and no more.
   { id: "2026-12-26-handed-roles", up: (db) => db.exec("ALTER TABLE runs ADD COLUMN handed_roles TEXT") },
+  // Values an AI client proposed for one action of the step the run is at. See propose in engine.js.
+  { id: "2026-12-27-draft", up: (db) => db.exec("ALTER TABLE runs ADD COLUMN draft TEXT") },
 ];
 
-const JSON_FIELDS = ["data", "visits", "input", "output", "limits", "answer", "roles", "redirects", "about", "handed_roles"];
+const JSON_FIELDS = ["data", "visits", "input", "output", "limits", "answer", "roles", "redirects", "about", "handed_roles", "draft"];
 const read = (row) => row && Object.fromEntries(Object.entries(row).map(([key, value]) => [key, JSON_FIELDS.includes(key) && value !== null ? JSON.parse(value) : value]));
 const written = (fields) => Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, JSON_FIELDS.includes(key) && value != null ? JSON.stringify(value) : (value ?? null)]));
 
