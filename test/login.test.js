@@ -66,8 +66,8 @@ test("an AI client signs a person in, and each call then carries who they are", 
     const text = await (await fetch(`${base}/mcp`, { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) })).text();
     return JSON.parse(/^data: (.*)$/m.exec(text)?.[1] ?? text).result.tools.map(({ name }) => name);
   };
-  assert.deepEqual(await listFor(ana.access_token), ["start_test_refund", "flows_runs", "flows_open", "flows_answer", "flows_press"]);
-  assert.deepEqual(await listFor(kim.access_token), ["flows_runs", "flows_open", "flows_answer", "flows_press"]);
+  assert.deepEqual(await listFor(ana.access_token), ["start_test_refund", "flows_runs", "flows_open", "flows_propose", "flows_answer", "flows_press"]);
+  assert.deepEqual(await listFor(kim.access_token), ["flows_runs", "flows_open", "flows_propose", "flows_answer", "flows_press"]);
   assert.deepEqual(await start(kim.access_token), { error: { code: -32602, message: "Tool start_test_refund not found" } });
   // Flows' own methods carry who is signed in too, for a client that names the extension.
   const flowsFor = async (token) => {
