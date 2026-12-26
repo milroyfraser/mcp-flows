@@ -1,6 +1,6 @@
 # Guide
 
-Flows an AI follows and a person approves. Tested like software, run on low-cost AI models.
+Flows an AI follows, step by step. A step can stop for a person where the flow says so. Tested like software, run on low-cost AI models.
 
 1. [Introduction](01-introduction.md): what a flow is, and when to use one.
 2. [Quickstart](02-quickstart.md): a first flow in five minutes.

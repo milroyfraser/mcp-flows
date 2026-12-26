@@ -1,6 +1,6 @@
 # Flows
 
-Flows an AI follows and a person approves. Tested like software, run on low-cost AI models.
+Flows an AI follows, step by step. A step can stop for a person where the flow says so. Tested like software, run on low-cost AI models.
 
 **It isn't ready to use yet.** The engine works and is tested. An AI client can reach it over MCP, and a person can use it in a browser. Most of it only runs in the sandbox so far, with made-up connections. One example can run live: publishing a post to a blog. [PROGRESS.md](PROGRESS.md) says what works and what's next.
 
