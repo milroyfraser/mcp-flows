@@ -59,6 +59,9 @@ class Element {
   send(type, more = {}) {
     for (const work of this.listeners[type] ?? []) work({ type, target: this, preventDefault() {}, ...more });
   }
+  all(fits) {
+    return [...(fits(this) ? [this] : []), ...this.children.flatMap((child) => child.all(fits))];
+  }
   find(fits) {
     if (fits(this)) return this;
     for (const child of this.children) {
@@ -118,15 +121,12 @@ async function open(first, answer) {
     tell,
     idle,
     button: (label) => page.root.find((one) => one.tag === "button" && one.textContent === label),
-    note: () => page.root.find((one) => one.classes.has("note") && !one.hidden)?.textContent,
+    note: () => page.root.find((one) => one.classes.has("note") && !one.classes.has("ask") && !one.hidden)?.textContent,
+    asks: () => page.root.all((one) => one.classes.has("ask")).map((one) => one.textContent),
+    text: () => page.root.textContent,
+    typed: () => page.root.all((one) => ["input", "textarea", "select"].includes(one.tag)).length,
     title: () => page.root.find((one) => one.tag === "h1").textContent,
     alert: () => page.root.find((one) => one.classes.has("alert"))?.textContent,
-    box: (id) => page.root.find((one) => one.attributes.id === id),
-    type(id, text) {
-      const box = this.box(id);
-      box.value = text;
-      box.send("input");
-    },
   };
 }
 
@@ -154,7 +154,7 @@ async function setUp() {
     return JSON.parse(/^data: (.*)$/m.exec(text)?.[1] ?? text).result;
   };
   const first = await call({ name: "start_test_refund", arguments: { order_id: "o-1", amount: { cents: 9000, currency: "EUR" } } });
-  return { paid, first, card: await open(first, call) };
+  return { paid, first, call, card: await open(first, call) };
 }
 
 test("on the card, a step that can't be undone needs a hold, and letting go early sends nothing", async () => {
@@ -271,37 +271,66 @@ test("a choice that can't be undone is pressed the same way", async () => {
   assert.deepEqual(sent, [{ run: "r-1", step: 1, action: "pay_out", data: { way: "Voucher" }, code: "code-1" }]);
 });
 
-// A card made by hand: what it shows, what can be done, and what the presses sent.
-async function shown(fields, actions) {
-  const view = { run: "r-1", step: 1, flow: "Write a post", state: "check", title: "Ready?", status: "waiting", fields, problem: null, actions };
+// A card made by hand: what it shows, what can be done, what was proposed, and what the presses sent.
+async function shown(fields, actions, draft = null) {
+  const view = { run: "r-1", step: 1, flow: "Write a post", state: "check", title: "Ready?", status: "waiting", fields, problem: null, actions, draft };
   const sent = [];
   const card = await open({ content: [], structuredContent: { view } }, ({ name, arguments: input }) => void (name === "flows_press" && sent.push(input)));
   return { card, sent };
 }
 
-test("a fact with no value yet can still be edited, and takes no room until then", async () => {
+test("a card has no boxes: a choice that needs values gets them from the chat", async () => {
   const fields = [{ name: "title", label: "Title", type: "string", value: "Hello" }, { name: "to_fix", label: "To fix", type: "text?" }];
-  const change = { name: "change", label: "Save changes", fields: [{ name: "title", label: "Title", type: "string" }, { name: "to_fix", label: "To fix", type: "text?" }], final: false, blocked: false };
-  const { card, sent } = await shown(fields, [change, { name: "publish", label: "Publish", fields: [], final: false, blocked: false }]);
-  assert.equal(card.box("edit-to_fix"), null);
-  assert.equal(card.button("Save changes"), null);
+  const change = { name: "change", label: "Save changes", fields: [{ name: "title", label: "Title", type: "string" }], final: false, blocked: false };
+  const actions = [change, { name: "publish", label: "Publish", fields: [], final: false, blocked: false }];
+  const before = await shown(fields, actions);
+  assert.equal(before.card.typed(), 0);
+  assert.equal(before.card.button("Edit"), null);
+  assert.equal(before.card.button("Save changes").disabled, true);
+  assert.deepEqual(before.card.asks(), [`"Save changes" needs: Title. Tell the assistant.`]);
+  press(before.card, "Save changes");
+  assert.deepEqual(before.sent, []);
 
-  press(card, "Edit");
-  assert.equal(card.box("edit-to_fix").value, "");
-  card.type("edit-title", "Hello there");
+  // The AI client proposed a value. The card shows it under the choice, and the press sends it.
+  const { card, sent } = await shown(fields, actions, { action: "change", fields: [{ name: "title", label: "Title", type: "string", value: "Hello there" }] });
+  assert.equal(card.typed(), 0);
+  assert.match(card.text(), /Save changes, with:TitleHello there/);
+  assert.deepEqual(card.asks(), []);
   press(card, "Save changes");
   assert.deepEqual(sent.map(({ action, data }) => ({ action, data })), [{ action: "change", data: { title: "Hello there" } }]);
+});
 
-  // What wasn't touched and had nothing in it is not sent, whatever its kind. A fact that must be there is asked for.
-  const sends = async (type) => {
-    const one = await shown([fields[0], { name: "more", label: "More", type }], [{ ...change, fields: [change.fields[0], { name: "more", label: "More", type }] }]);
-    press(one.card, "Edit");
-    one.card.type("edit-title", "Hi");
-    press(one.card, "Save changes");
-    return one.sent[0]?.data ?? one.card.alert();
-  };
-  for (const type of ["boolean?", "string?", "money?"]) assert.deepEqual(await sends(type), { title: "Hi" }, String(type));
-  assert.equal(await sends("string"), "More: fill this in.");
+test("values proposed through the real server show on the card, and the press sends them", async () => {
+  const { card, first, call } = await setUp();
+  const { run, step } = first.structuredContent.view;
+  assert.deepEqual(card.asks(), [`"Reject" needs: Reason. Tell the assistant.`, `"Change" needs: Amount. Tell the assistant.`]);
+  const proposed = await call({ name: "flows_propose", arguments: { run, step, action: "change", data: { amount: { cents: 8000, currency: "EUR" } } } });
+  assert.match(proposed.content[0].text, /Proposed for change: \{"amount":\{"cents":8000,"currency":"EUR"\}\}/);
+  // A client draws a new card for that result.
+  const next = await open(proposed, call);
+  assert.match(next.text(), /Change, with:Amount80\.00 EUR/);
+  assert.deepEqual(next.asks(), [`"Reject" needs: Reason. Tell the assistant.`]);
+  press(next, "Change");
+  await next.idle();
+  assert.match(next.text(), /Amount80\.00 EUR/);
+  assert.doesNotMatch(next.text(), /Change, with:/);
+});
+
+test("an empty proposed value is shown, a choice with only optional fields needs nothing, and a proposed tile gets a tick", async () => {
+  const save = { name: "save", label: "Save", fields: [{ name: "title", label: "Title", type: "string" }, { name: "summary", label: "Summary", type: "string" }], final: false, blocked: false };
+  const note = { name: "approve", label: "Approve", fields: [{ name: "note", label: "Note", type: "text?" }], final: false, blocked: false };
+  const { card, sent } = await shown([], [save, note], { action: "save", fields: [{ name: "title", label: "Title", type: "string", value: "New" }, { name: "summary", label: "Summary", type: "string", value: "" }] });
+  assert.match(card.text(), /Save, with:TitleNewSummary\(empty\)/);
+  assert.equal(card.button("Approve").disabled, false);
+  assert.deepEqual(card.asks(), []);
+  press(card, "Approve");
+  assert.deepEqual(sent.map(({ action }) => action), ["approve"]);
+
+  const plan = { name: "choose", label: "Choose", fields: [{ name: "plan", label: "Plan", type: ["a", "b", "c"] }], final: false, blocked: false };
+  const tiles = await shown([], [plan], { action: "choose", fields: [{ name: "plan", label: "Plan", type: ["a", "b", "c"], value: "b" }] });
+  assert.deepEqual(["a", "b", "c"].map((word) => tiles.card.button(word).classes.has("proposed")), [false, true, false]);
+  press(tiles.card, "c");
+  assert.deepEqual(tiles.sent.map(({ data }) => data), [{ plan: "c" }]);
 });
 
 test("a button that is switched off says why", async () => {
@@ -313,28 +342,4 @@ test("a button that is switched off says why", async () => {
   assert.equal(card.note(), `"Approve" isn't possible as things stand.`);
   press(card, "Approve");
   assert.deepEqual(sent, []);
-});
-
-test("a new amount is in the currency the card shows, unless the person names another", async () => {
-  const fields = [{ name: "price", label: "Price", type: "money", value: { cents: 1000, currency: "USD" } }];
-  const offer = { name: "offer", label: "Offer", fields: [{ name: "discount", label: "Discount", type: "money" }], final: false, blocked: false };
-  // Each press is on a card of its own: a card waits for the answer to the first.
-  const typed = async (text) => {
-    const { card, sent } = await shown(fields, [offer]);
-    card.type("more-discount", text);
-    press(card, "Offer");
-    return sent[0]?.data.discount ?? card.alert();
-  };
-  assert.deepEqual(await typed("2.50"), { cents: 250, currency: "USD" });
-  assert.deepEqual(await typed("300 jpy"), { cents: 300, currency: "JPY" });
-  // The yen has no cents, so a part after the point is no amount.
-  assert.equal(await typed("3.50 JPY"), "Discount: write an amount, such as 12.50 or 12.50 USD.");
-  // Three letters that are no currency's code are not taken for one.
-  assert.equal(await typed("12 and"), "Discount: write an amount, such as 12.50 or 12.50 USD.");
-
-  // A card with no amount on it is in EUR.
-  const plain = await shown([], [offer]);
-  plain.card.type("more-discount", "4");
-  press(plain.card, "Offer");
-  assert.deepEqual(plain.sent[0].data, { discount: { cents: 400, currency: "EUR" } });
 });
