@@ -2,10 +2,9 @@
 
 - [What you write, what they see](#what-you-write-what-they-see)
 - [Reading first](#reading-first)
-- [Changing what the card shows](#changing-what-the-card-shows)
-- [Buttons that ask for something](#buttons-that-ask-for-something)
-- [A list of words](#a-list-of-words)
-- [The other boxes](#the-other-boxes)
+- [Nothing to type in](#nothing-to-type-in)
+- [Values come from the chat](#values-come-from-the-chat)
+- [When one choice is the only way on](#when-one-choice-is-the-only-way-on)
 - [Buttons](#buttons)
 - [Choices that can't be undone](#choices-that-cant-be-undone)
 - [When a press is refused](#when-a-press-is-refused)
@@ -45,50 +44,57 @@ From top to bottom, the editor sees:
 | The buttons, in one row | `actions`, in the order you wrote them |
 | A small note under the buttons | Written by the card. See [Choices that can't be undone](#choices-that-cant-be-undone) |
 
-Here the buttons are **Publish**, **Edit**, **I posted it myself** and **Don't publish**. The next sections say why.
+Here the buttons are **Publish**, **Save changes**, **I posted it myself** and **Don't publish**. Two of them ask for something, so they are off at first. The next sections say why.
 
 A card at an `end` state has facts and no buttons. The word "finished" stands next to the flow's title.
 
 ## Reading first
 
-A card opens for reading. Each fact is a label with its value under it. No box is on the card yet.
+A card is for reading and confirming. Each fact is a label with its value under it.
 
 | Type | How it is shown |
 | --- | --- |
 | `string`, `integer`, `number`, `date`, a list of words | As it is |
-| `text` | With its line breaks. Over 300 characters, it gets a box of its own that scrolls |
+| `text` | With its line breaks. Over 300 characters, it gets an area of its own that scrolls |
 | `money` | `12.50 EUR` |
 | `boolean` | `Yes` or `No` |
 | `url` | A link, when it starts with `http://` or `https://`. The client opens it |
 
-A fact with no value is left out, and so is an empty one. So `to_fix: "text?"` takes no room when there is nothing to fix. It gets its box when the person edits.
+A fact with no value is left out, and so is an empty one. So `to_fix: "text?"` takes no room when there is nothing to fix.
 
 Everything from a run is set as text, never as HTML.
 
 While a run is open, someone it doesn't wait for sees no facts. They see who it waits for: "Waiting for editor."
 
-## Changing what the card shows
+## Nothing to type in
 
-When every field of one action is also in `shows`, that action changes facts in place. In the card above it is `save_changes`: `title`, `summary`, `text` and `link` are all in `shows`.
+A card has no boxes. Not for a first step, not for changing a value, not for a reason.
 
-The card doesn't draw that action as its own button. It draws **Edit**. A press on **Edit** changes the card:
+A form is only a way to get something that is already known, was looked up, or was said by a person. A flow lives in a chat, and there the AI client can take it from what the person said. So the card does one thing: it shows labels and values, and the person confirms them.
 
-- The four facts become boxes, with their values in them. The other facts stay as they were.
-- The only buttons are **Save changes** and **Don't change**.
-- **Save changes** can't be pressed until something is changed.
-- **Don't change** drops what was typed and goes back to reading.
+## Values come from the chat
 
-The other buttons are gone while the person edits. Here is the reason. A press sends what was saved, not what is in the boxes. If **Publish** worked next to a changed box, the person would publish a text they can no longer see.
+Some actions ask for something. In the card above, `save_changes` asks for a title, a summary, a text and a link, and `posted_by_hand` asks where the post is. This is how such a choice is made:
 
-A card has one such action at most: the first in `actions` that fits. A fact with no value yet counts as well: it takes no room while the person reads, and gets an empty box when they edit.
+1. The card draws the button, switched off, and says what it needs: `"I posted it myself" needs: Where is it?. Tell the assistant.`
+2. The person says it in the chat, in their own words.
+3. The AI client passes the values on with the tool `flows_propose`. That chooses nothing.
+4. The card shows the values under the name of the choice: "I posted it myself, with:" and then label and value. The button now works.
+5. The person presses it. The press sends exactly the values the card showed.
 
-## Buttons that ask for something
+Changing a fact goes the same way. The person says "make the title shorter: Hello there". The AI client proposes that one value for `save_changes`. A value it leaves out stays as the card shows it, so the card then shows all four, with the new title.
 
-An action whose fields are not in `shows` keeps its boxes away until they are needed. In the card above, `posted_by_hand` asks for `posted_at`, which isn't in `shows`.
+A few things follow from this:
 
-A press on **I posted it myself** sends nothing. It opens a panel under the buttons, with one box, "Where is it?", and the same button again. That second button sends. A press on the first button again closes the panel.
+- **The AI can propose, never confirm.** Only a press on the card sends the values. A choice that can't be undone still needs the person's own press, [held or made twice](#choices-that-cant-be-undone).
+- **One proposal at a time.** A new one for the same choice adds to the last. One for another choice takes its place.
+- **A value that is proposed as empty is shown as "(empty)".** Nothing is sent that the card didn't show.
+- **A choice whose fields may all be left out needs nothing first.** Its button works from the start.
+- **Anyone who may make the choice sees the proposal,** not only the person whose chat it came from.
+- **A proposal is for one step.** Once the run moves, it is gone.
+- **The server checks the values twice:** when they are proposed, and again when they are sent.
 
-There is one exception. When such an action is the only way on, its boxes are on the card from the start. An action named `cancel` doesn't count as a way on, and neither does the action behind **Edit**. This card from `flows/refund-request` is all boxes and one button:
+A first step that needs values works like any other. This card from `flows/refund-request` shows nothing at first but one button that is off and the line that says what it needs:
 
 ```js
 request: {
@@ -99,28 +105,16 @@ request: {
 },
 ```
 
-## A list of words
+The model reads `text`, asks the person, and proposes the three values. Then the card shows them.
 
-A field whose type is a list of words is a choice. How it is drawn depends on how many words there are.
+## When one choice is the only way on
+
+A field whose type is a list of words is a choice. When a card has one action, and that action asks for one such list of ten words at most, the words themselves are pressed:
 
 | Words | Drawn as |
 | --- | --- |
-| 1 to 4 | Tiles: large boxes in a grid. The chosen one gets a tick |
-| 5 to 10 | Chips: small rounded labels in a row that wraps. The chosen one is filled in |
-| 11 or more | A drop-down that starts at "Choose" |
-
-In `flows/sign-up`, a plan is one of three words, and a country is one of five:
-
-```js
-const customer = { name: "string", email: "string", country: COUNTRIES };
-const choice = { plan: Object.keys(PLANS), tokens: Object.keys(TOKENS) };
-```
-
-So when the customer edits their order, the plan is three tiles and the country is five chips.
-
-Tiles and chips are radio buttons underneath. The keyboard and a screen reader work as usual.
-
-**When one choice is the only way on, the choice itself is pressed.** This card has one action, and that action asks for one list of ten words at most:
+| 1 to 4 | Tiles: large buttons in a grid |
+| 5 to 10 | Chips: small rounded buttons in a row that wraps |
 
 ```js
 plan: {
@@ -131,34 +125,17 @@ plan: {
 },
 ```
 
-The customer sees the prices and three tiles: Starter, Team and Business. A press on a tile sends it. There is no **Choose this plan** button, so that label isn't on the card. With eleven words or more, the card shows a drop-down and the button.
+The customer sees the prices and three tiles: Starter, Team and Business. A press on a tile sends it. There is no **Choose this plan** button, so that label isn't on the card.
 
-## The other boxes
+If the chat already named one, that tile gets a tick. It still has to be pressed.
 
-| Type | Box |
-| --- | --- |
-| `string` | One line, 500 characters at most |
-| `text` | Several lines, 50,000 characters at most |
-| `integer`, `number` | One line |
-| `money` | One line for the amount. The currency is in the label: "Amount (EUR)" |
-| `boolean` | A checkbox |
-| `date` | The browser's date box |
-| `url` | One line |
-
-A money box takes `12.50` or `12,50`. It keeps the currency the value had. A new amount is in the currency the card already shows, and in EUR on a card that shows none. To name another one, write its code after the amount: `12.50 USD`. Three letters that aren't a currency's code are refused.
-
-The card checks two things before it sends, and says what is wrong in a red line above the buttons:
-
-- A field with no `?` is empty: "Order: fill this in." For a list of words: "choose one".
-- A number isn't a number: "Amount: write a number, such as 12.50."
-
-The server checks every value again.
+Picking one of a few things is a press, not typing, so it stays on the card. A longer list, or a choice next to other buttons, comes through the chat like any other value.
 
 ## Buttons
 
 Buttons stand in the order of `actions`. The words on them come from `labels`.
 
-**One button is filled in.** It is the first one that can't be undone. If there is none, it is the first that asks for nothing, or the only way on. An action named `cancel` is never filled in.
+**One button is filled in.** It is the one whose values were proposed. If there is none, it is the first one that can't be undone. If there is none, it is the first that asks for nothing, or the only way on. An action named `cancel` is never filled in.
 
 **A person only gets the buttons their role may press.** The others are not drawn.
 
@@ -179,7 +156,7 @@ labels: { to_fix: "Fix this first", ... },
 | **Try again** | The flow's owner, when the run needs a person |
 | **Let it run without me** | See [Handing over](04-asking-a-person.md#handing-over) |
 
-**While a press is on its way,** every button and box is off, and the card says "Working on it".
+**While a press is on its way,** every button is off, and the card says "Working on it".
 
 ## Choices that can't be undone
 
@@ -196,7 +173,7 @@ A button doesn't stay ready. It goes back to normal after 5 seconds, when the pe
 
 Here is the reason for both ways. A slip of the finger should do nothing. And not everyone can hold a button: a screen reader, voice control and switch access can only press.
 
-The same goes for a tile or a chip that is pressed to send, and for the button in a panel, when that choice can't be undone. Every other button is a plain tap.
+The same goes for a tile or a chip that is pressed to send, and for a button whose values were proposed, when that choice can't be undone. Every other button is a plain tap.
 
 **It only counts from the card.** Each card gets a code for one run, one step and one person. The model never gets it. A press with the code is written in the run's history as `card`. One without it is written as `text`, and for a choice that can't be undone the server refuses it:
 
@@ -222,9 +199,9 @@ After a press that worked, the card tells the model what happened, in words, whe
 ## What a card can't do
 
 - **No looks.** No colours, pictures, columns or order of your own. Facts go one under the other, as written in `shows`. The card takes the client's colours and fonts when the client gives them.
+- **Nothing to type in.** Values come from the chat.
 - **No say in how a choice is drawn.** The number of words decides. Four words are always tiles.
 - **One word from a list.** A person can't pick two.
 - **No other time to hold or wait.** It is 0.6 seconds and 5 seconds on every card.
 - **No "why" on a button that doesn't work.** Show the reason as a fact.
-- **No more than one action that changes facts in place.**
 - **No rules of its own.** A card that is wrong, or made by someone else, can't do more than the server allows.

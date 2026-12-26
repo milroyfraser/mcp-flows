@@ -121,7 +121,7 @@ approval: {
 }
 ```
 
-What a person fills in on a card counts until they change it. When every field of an action is also in `shows`, the card lets the person change those fields in place. `labels` gives a field or a button its words. Without one, `order_id` becomes "Order id".
+A card has nothing to type in. The values an action needs come from the chat: the AI client proposes them, the card shows them as label and value, and the person's press sends them. What was sent counts until it is changed. See [How a card works](../guide/13-how-a-card-works.md#values-come-from-the-chat). `labels` gives a field or a button its words. Without one, `order_id` becomes "Order id".
 
 The file says nothing about looks. One page, `src/card/`, draws every card.
 
