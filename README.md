@@ -6,7 +6,7 @@ Flows an AI follows, step by step. A step can stop for a person where the flow s
 
 ![An AI client follows a flow over MCP, and a person decides at a card](docs/images/mcp-flows.svg)
 
-[The guide](guide/README.md) explains flows in twelve short pages. [The spec](spec/README.md) is a first draft that proposes flows as an extension of MCP. It hasn't been sent anywhere.
+[The guide](guide/README.md) explains flows in thirteen short pages. [The spec](spec/README.md) is a first draft that proposes flows as an extension of MCP.
 
 ## The idea
 
