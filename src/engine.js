@@ -117,6 +117,8 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
     store.change(run.id, run.step, {
       state: to,
       step: run.step + 1,
+      // What was proposed was for the step that is now over.
+      draft: null,
       visits,
       working: 0,
       wait_until: state?.type === "wait" ? now() + Math.min(duration(state.time_limit), longest) : null,
@@ -132,7 +134,7 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
   // Hands a run to a person. `again` says what trying again means: enter the state once more,
   // or only look for a way on. See againAfter.
   function stop(run, { at = run.state, again, problem, who = "system", name = null, fields = {} }) {
-    store.change(run.id, run.step, { state: "needs_person", step: run.step + 1, working: 0, wait_until: null, stuck_at: at, stuck_again: again, problem, ...fields });
+    store.change(run.id, run.step, { state: "needs_person", step: run.step + 1, draft: null, working: 0, wait_until: null, stuck_at: at, stuck_again: again, problem, ...fields });
     store.note(run.id, { kind: "problem", who, from_state: run.state, to_state: "needs_person", name, problem });
   }
 
@@ -402,6 +404,33 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
       return work(id);
     },
 
+    // What an AI client heard from the person, for one action of the step the run is at. A card
+    // has no boxes to type in: the values come this way, the card shows them, and only a
+    // person's press sends them. So this moves nothing, and anyone who may make the choice may
+    // propose its values, the model included.
+    propose({ run: id, step, action, data = {}, user }) {
+      const run = find(id);
+      mayTouch(run, user);
+      const { manifest, cards } = definitionOf(run);
+      const state = manifest.states[run.state];
+      if (run.step !== step || state?.type !== "wait" || !state.card) throw new Refusal(409, "outdated_card", "This card is from an earlier step. Open the run again.");
+      if (run.wait_until <= now()) throw new Refusal(409, "too_late", "The time for this card has passed.");
+      const shape = Object.hasOwn(cards[state.card].actions, action) ? cards[state.card].actions[action] : null;
+      if (!shape) throw new Refusal(422, "no_action", "This card has no such action.");
+      if (!manifest.lines.some((line) => line.from === run.state && line.action === action && can(user, line.who))) throw new Refusal(403, "not_allowed", "You can't do this here.");
+      if (!Object.keys(shape).length) throw new Refusal(422, "nothing_to_propose", "This choice asks for nothing. The person makes it on the card.");
+      // A value that isn't given stays as the card shows it, so "make it 60" changes one thing.
+      // What the card shows is the last proposal for this choice, and under that the step's facts.
+      const before = run.draft?.step === run.step && run.draft.action === action ? run.draft.data : {};
+      const shown = { ...taken(run.data, state.takes), ...before };
+      const given = cleaned(data);
+      if (!Object.keys(given).length) throw new Refusal(422, "bad_data", "Give at least one value.");
+      const whole = { ...Object.fromEntries(Object.keys(shape).filter((name) => shown[name] !== undefined).map((name) => [name, shown[name]])), ...given };
+      checkShape(shape, whole);
+      // The history keeps what was chosen, not what was proposed: the press writes the values.
+      store.change(id, run.step, { draft: { step: run.step, action, data: whole } });
+    },
+
     // The owner sends a stuck run on its way again.
     async tryAgain({ run: id, step, code, user }) {
       const run = find(id);
@@ -432,7 +461,7 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
       // nothing to do with this run, and what they may do later doesn't change the handover.
       const roles = [...new Set(steps.flatMap(({ state, action }) => definition.manifest.lines.filter((line) => line.from === state && line.action === action && can(user, line.who)).map(({ who }) => who)))];
       store.together(() => {
-        store.change(id, run.step, { step: run.step + 1, handed_by: user.id, handed_roles: roles });
+        store.change(id, run.step, { step: run.step + 1, draft: null, handed_by: user.id, handed_roles: roles });
         store.note(id, { kind: "action", who: user.id, from_state: run.state, name: "hand_over", input: { steps, roles }, via });
       });
       return work(id);
@@ -575,6 +604,8 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
           fields: card && full ? fields(card.shows).map((field) => (data[field.name] === undefined ? field : { ...field, value: data[field.name] })) : [],
           problem: full ? run.problem : null,
           actions,
+          // The values proposed for one of this person's actions, when they are for this step.
+          draft: full && run.draft?.step === run.step && actions.some(({ name }) => name === run.draft.action) ? { action: run.draft.action, fields: actions.find(({ name }) => name === run.draft.action).fields.filter(({ name }) => run.draft.data[name] !== undefined).map((field) => ({ ...field, value: run.draft.data[field.name] })) } : null,
           text: full ? (card ? card.text(data) : (run.problem ?? title)) : roles.length ? `Waits for ${roles.join(" or ")}.` : title,
         },
         code: codeOf(run, user),

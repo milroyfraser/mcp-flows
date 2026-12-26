@@ -24,8 +24,8 @@
   }
   // An answer of the server, as the result of a tool that the card knows.
   const resultOf = ({ ok, view, code, refused, message }) => (ok && view ? { structuredContent: { view }, _meta: { [CODE]: code } } : { isError: true, structuredContent: { refused, message: message ?? "Something went wrong." } });
-  // A flow's start, as a card with one button.
-  const formOf = ({ flow, title, fields }) => ({ structuredContent: { view: { run: `new:${flow}`, step: 0, flow: "Start a flow", state: "new", title, status: "waiting", fields: [], problem: null, actions: [{ name: "start", label: "Start", fields, final: false, blocked: false }], text: title } } });
+  // A flow's start, as a card with one button. The button only works for a flow that asks for nothing.
+  const formOf = ({ flow, title, fields }) => ({ structuredContent: { view: { run: `new:${flow}`, step: 0, flow: "Start a flow", state: "new", title, status: "waiting", fields: [], problem: fields.length ? "This flow starts with values, and a card takes them from a chat. This page has no chat yet, so start it from an AI client." : null, actions: [{ name: "start", label: "Start", fields, final: false, blocked: false }], text: title } } });
 
   /* ---------- Playing the client for the card ---------- */
 

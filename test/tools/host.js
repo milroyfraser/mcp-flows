@@ -1,5 +1,7 @@
 // Shows the card in a browser without Claude, with made-up data:  npm run preview
 // Add ?example=sign-up, ?example=refund-request or ?example=refund for another flow.
+// A card has no boxes: add &say=<action>:<JSON> to play the assistant passing on what the
+// person said, such as &say=reject:{"reason":"Too late."}
 // It's a client that shows cards, in as few lines as possible. Nothing is kept.
 
 import { mkdtempSync, readFileSync } from "node:fs";

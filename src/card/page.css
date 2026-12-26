@@ -41,6 +41,8 @@ input[type="checkbox"] { width: 20px; min-height: 20px; }
 .choice:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
 .choice:has(input:disabled) { opacity: .45; cursor: default; }
 button.choice { justify-content: flex-start; text-align: left; }
+button.choice.proposed { border-color: var(--action); box-shadow: 0 0 0 1px var(--action); background: var(--sunken); }
+.tiles button.choice.proposed::after { content: "\2713"; margin-left: auto; padding-left: 10px; }
 .chips button.choice { justify-content: center; }
 .hold { position: relative; overflow: hidden; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .hold::before { content: ""; position: absolute; inset: 0; width: 0; background: var(--action); opacity: .18; }

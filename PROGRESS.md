@@ -2,6 +2,26 @@
 
 The steps are the build order in the handover document.
 
+## 27 December 2026: cards with nothing to type in
+
+A rule from Milroy: no forms. A flow lives in a chat, so the values a choice needs come from the chat, and the card shows labels and values to confirm.
+
+**Works, with tests**
+
+- `flows_propose`: the AI client passes on the values the person gave for one choice. It moves nothing. The server checks them and keeps them with the run, for that step only.
+- The step carries them as `draft`. The card shows them under the name of the choice, and the person's press sends exactly those.
+- The card has no boxes and no edit mode. A button whose choice needs values is off until they are proposed, and the card says what it needs.
+- Tiles and chips stay where one choice is the only way on.
+
+**Looked at in a browser** (`npm run preview`, with `say(...)` playing the assistant): the first step of the refund, before and after a proposal.
+
+**Not tried yet:** in a real AI client.
+
+**Left open**
+
+- The web page has no chat, so there a person can only press buttons that ask for nothing. A web example with a chat comes next.
+- The extension has no method of its own for proposing. It is a tool for now.
+
 ## 22 December 2026: step 9, login over MCP
 
 Steps 6 and 7 still wait for Milroy's check of the examples, so this one came first.

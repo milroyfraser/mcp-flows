@@ -44,7 +44,7 @@ test("a client finds the flow, the card and the labels", async (t) => {
   assert.equal(hello.serverInfo.name, "mcp-flows");
   const { tools } = await ask("tools/list", {});
   const named = Object.fromEntries(tools.map((tool) => [tool.name, tool]));
-  assert.deepEqual(Object.keys(named), ["start_test_refund", "flows_runs", "flows_open", "flows_answer", "flows_press"]);
+  assert.deepEqual(Object.keys(named), ["start_test_refund", "flows_runs", "flows_open", "flows_propose", "flows_answer", "flows_press"]);
   assert.equal(named.start_test_refund._meta.ui.resourceUri, CARD);
   // Small refunds are paid with nobody asked, so starting one can't be undone.
   assert.equal(named.start_test_refund.annotations.destructiveHint, true);
