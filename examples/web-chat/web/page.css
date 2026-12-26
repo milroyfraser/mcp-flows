@@ -1,0 +1,46 @@
+/* Quiet, and close to the card's own colours, so the card looks at home in the chat. */
+:root {
+  color-scheme: light dark;
+  --ink: light-dark(#151e2f, #f5efe9);
+  --muted: light-dark(#5c5354, #c9bdb5);
+  --page: light-dark(#f5f3f1, #1c1b1f);
+  --paper: light-dark(#ffffff, #26242a);
+  --line: light-dark(#8a8081, #7a706b);
+  --soft-line: light-dark(#151e2f1f, #ffffff24);
+  --action: light-dark(#1a1a1a, #f5efe9);
+  --on-action: light-dark(#ffffff, #1a1a1a);
+  --alert: light-dark(#8f1f2b, #ffa79c);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; font: 400 15px/1.55 system-ui, sans-serif; color: var(--ink); background: var(--page); }
+#page { display: flex; flex-direction: column; height: 100%; max-width: 720px; margin: 0 auto; padding: 0 16px; }
+
+header { padding: 20px 0 12px; }
+header h1 { margin: 0; font-size: 19px; font-weight: 600; }
+header p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+
+.transcript { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; display: flex; flex-direction: column; gap: 14px; padding: 8px 0 16px; }
+/* Nothing in the transcript may be squeezed: it scrolls. */
+.transcript > * { flex-shrink: 0; }
+article { display: grid; gap: 8px; min-width: 0; }
+article p { margin: 0; }
+.user { justify-self: end; max-width: 85%; padding: 8px 14px; border-radius: 16px; background: var(--paper); border: 1px solid var(--soft-line); white-space: pre-wrap; overflow-wrap: anywhere; }
+.text { overflow-wrap: anywhere; }
+.text > :first-child { margin-top: 0; }
+.text > :last-child { margin-bottom: 0; }
+.tool { font-size: 13px; color: var(--muted); }
+.tool.error { color: var(--alert); }
+.alert { color: var(--alert); }
+/* The card says how tall it is inside, so the border comes on top of that. */
+.card { box-sizing: content-box; display: block; width: calc(100% - 2px); border: 1px solid var(--soft-line); border-radius: 12px; background: var(--paper); }
+
+.empty { margin: auto 0; color: var(--muted); }
+.empty button { padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; font: inherit; color: var(--ink); background: var(--paper); cursor: pointer; }
+
+form { display: flex; gap: 8px; padding: 12px 0 20px; }
+form label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+form input { flex: 1; min-width: 0; min-height: 44px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 12px; font: inherit; color: inherit; background: var(--paper); }
+form button { min-height: 44px; padding: 8px 18px; border: 0; border-radius: 12px; font: inherit; font-weight: 600; color: var(--on-action); background: var(--action); cursor: pointer; }
+form button:disabled { opacity: 0.45; cursor: default; }
+:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
