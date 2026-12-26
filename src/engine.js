@@ -571,7 +571,8 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
           group,
           waits_for: roles,
           handed_over: handedOf(run) !== null,
-          fields: card && full ? fields(card.shows).filter(({ name }) => data[name] !== undefined).map((field) => ({ ...field, value: data[field.name] })) : [],
+          // A fact with no value yet is listed without one, so a card can tell what could be filled in.
+          fields: card && full ? fields(card.shows).map((field) => (data[field.name] === undefined ? field : { ...field, value: data[field.name] })) : [],
           problem: full ? run.problem : null,
           actions,
           text: full ? (card ? card.text(data) : (run.problem ?? title)) : roles.length ? `Waits for ${roles.join(" or ")}.` : title,
