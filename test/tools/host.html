@@ -12,16 +12,31 @@ let last = 0;
 const mcp = async (method, params) => (await fetch("/mcp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ method, params, id: ++last }) })).json();
 const send = (message) => frame.contentWindow.postMessage({ jsonrpc: "2.0", ...message }, "*");
 window.log = [];
+// The step the card is at, and a card drawn for a result as a client would draw it.
+let view = null;
+const show = (result) => {
+  if (result.structuredContent?.view) view = result.structuredContent.view;
+  seen.textContent = result.content[0].text;
+  send({ method: "ui/notifications/tool-input", params: { arguments: {} } });
+  send({ method: "ui/notifications/tool-result", params: result });
+};
+// From the console: say("reject", { reason: "Too late." })
+window.say = async (action, data) => show((await mcp("tools/call", { name: "flows_propose", arguments: { run: view.run, step: view.step, action, data } })).result);
 window.addEventListener("message", async ({ data, source }) => {
   if (source !== frame.contentWindow) return;
   window.log.push(data);
   if (data.method === "ui/initialize") send({ id: data.id, result: { protocolVersion: "2026-01-26", hostInfo: { name: "preview", version: "1" }, hostCapabilities: { updateModelContext: {} }, hostContext: { theme } } });
   else if (data.method === "ui/notifications/initialized") {
     const started = await (await fetch("/start" + location.search)).json();
-    seen.textContent = started.content[0].text;
-    send({ method: "ui/notifications/tool-input", params: { arguments: {} } });
-    send({ method: "ui/notifications/tool-result", params: started });
-  } else if (data.method === "tools/call") send({ id: data.id, ...(await mcp("tools/call", data.params)) });
+    show(started);
+    // ?say=<action>:<JSON> plays the assistant passing on what the person said in the chat.
+    const said = /^(\w+):(.*)$/s.exec(new URLSearchParams(location.search).get("say") ?? "");
+    if (said) await window.say(said[1], JSON.parse(said[2]));
+  } else if (data.method === "tools/call") {
+    const answer = await mcp("tools/call", data.params);
+    if (answer.result?.structuredContent?.view) view = answer.result.structuredContent.view;
+    send({ id: data.id, ...answer });
+  }
   else if (data.method === "ui/update-model-context") { seen.textContent = data.params.content[0].text; send({ id: data.id, result: {} }); }
   else if (data.method === "ui/notifications/size-changed") frame.height = data.params.height;
   else if (data.id !== undefined) send({ id: data.id, result: {} });
