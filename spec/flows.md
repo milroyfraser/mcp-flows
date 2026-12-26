@@ -37,7 +37,7 @@ The engine in this repository is the reference build. It has the six methods and
 
 ## Motivation
 
-Tools give a model things it can do. The model chooses which, in what order, and when to ask a person. That is right for open work. It is wrong when the path is known and some steps need a person's yes.
+Tools give a model things it can do. The model chooses which, in what order, and when to ask a person. That is right for open work. It is wrong when the path is known ahead of time, and most of all when some steps need a person's yes.
 
 Today a server that wants a fixed path has three choices, and none is enough:
 
@@ -283,6 +283,7 @@ The engine has both, and has them as tools too (see [The tool form](#the-tool-fo
 ```
 
 - `step` goes up by one at every move. An action names the step it was made for.
+- A field with no `value` is a fact the step shows that has nothing in it yet. A client leaves it out when it shows the step, and may offer it where the person edits.
 - `status` is `working`, `waiting`, `needs_person` or `ended`.
 - A step is made for one person. `actions` holds only what that person may do now, by their roles. Another person may see other actions for the same run.
 - `final` is worked out by the server from the map. An action is final when one of its lines leads to a state from which a tool that can't be undone can be reached by `system` lines and timeouts alone. On a run that was handed over, the steps that go on without a person count as such lines too, so more actions are final there. That stays so when the server's level goes back to asking.
