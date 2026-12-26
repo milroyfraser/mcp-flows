@@ -1,0 +1,50 @@
+{
+  "format": "0.1",
+  "flow": "refund.request",
+  "version": "1.0.0",
+  "title": "Ask for a refund",
+  "description": "Asks for a refund of an order. The person fills in the order, the amount and the reason on a card, in their own words. A small refund with a simple reason is paid at once. A manager decides about every other one.",
+  "input": {},
+  "starts": ["clerk"],
+  "owner": "support",
+  "start": "request",
+  "states": {
+    "request": { "type": "wait", "title": "What should be refunded?", "card": "request", "time_limit": "1d", "on_timeout": "stopped" },
+    "look_up": { "type": "work", "title": "Look up the order", "tool": "refund.check", "takes": { "order_id": "request.order_id", "amount": "request.amount" } },
+    "sort_reason": { "type": "work", "title": "Read the reason", "tool": "reason.sort", "takes": { "reason": "request.reason" } },
+    "review": {
+      "type": "wait",
+      "title": "Approve this refund?",
+      "card": "approval",
+      "takes": {
+        "problem": ["pay_small.problem", "look_up.problem"],
+        "order_id": "request.order_id",
+        "amount": "request.amount",
+        "paid": "look_up.paid",
+        "refunded": ["pay_small.refunded", "look_up.refunded"],
+        "reason": "request.reason",
+        "kind": ["review.kind", "sort_reason.kind"]
+      },
+      "time_limit": "3d",
+      "without_person": { "action": "approve", "when": "isSmall" }
+    },
+    "pay_out": { "type": "work", "title": "Pay it back", "tool": "refund.pay", "takes": { "order_id": "request.order_id", "amount": "request.amount" } },
+    "pay_small": { "type": "work", "title": "Pay it back", "tool": "refund.pay_small", "takes": { "order_id": "request.order_id", "amount": "request.amount" } },
+    "done": { "type": "end", "title": "Refunded", "card": "receipt", "takes": { "order_id": "request.order_id", "amount": "request.amount", "refund_id": ["pay_out.refund_id", "pay_small.refund_id"] } },
+    "rejected": { "type": "end", "title": "Not refunded" },
+    "stopped": { "type": "end", "title": "Nobody filled it in" }
+  },
+  "lines": [
+    { "from": "request", "to": "look_up", "who": "clerk", "action": "send" },
+    { "from": "look_up", "to": "sort_reason", "who": "system", "rule": "always" },
+    { "from": "sort_reason", "to": "pay_small", "who": "system", "rule": "isSmallAndSimple", "limit_exception": true },
+    { "from": "sort_reason", "to": "review", "who": "system", "rule": "always" },
+    { "from": "review", "to": "pay_small", "who": "manager", "action": "approve", "rule": "approvedByItself" },
+    { "from": "review", "to": "pay_out", "who": "manager", "action": "approve", "rule": "canBePaid" },
+    { "from": "review", "to": "rejected", "who": "manager", "action": "reject" },
+    { "from": "review", "to": "review", "who": "manager", "action": "correct" },
+    { "from": "pay_small", "to": "done", "who": "system", "rule": "wasPaid" },
+    { "from": "pay_small", "to": "review", "who": "system", "rule": "always" },
+    { "from": "pay_out", "to": "done", "who": "system", "rule": "always" }
+  ]
+}

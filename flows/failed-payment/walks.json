@@ -1,0 +1,15 @@
+[
+  {
+    "name": "Never paid",
+    "input": {"payment": "payment-1", "customer": "customer-1", "name": "Ana Example", "email": "ana@example.com", "amount": {"cents": 2385, "currency": "EUR"}, "address": "https://pay.example/payment-1"},
+    "steps": [{ "timeout": true }],
+    "ends": "paused"
+  },
+  {
+    "name": "Paid after the reminder",
+    "input": {"payment": "payment-1", "customer": "customer-1", "name": "Ana Example", "email": "ana@example.com", "amount": {"cents": 2385, "currency": "EUR"}, "address": "https://pay.example/payment-1"},
+    "gives": { "payments.check_paid": [{ "status": "paid" }] },
+    "steps": [{ "timeout": true }],
+    "ends": "paid"
+  }
+]

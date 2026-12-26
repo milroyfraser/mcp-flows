@@ -1,0 +1,19 @@
+[
+  {
+    "name": "Changed, then published",
+    "input": { "title": "Hello", "text": "First line." },
+    "steps": [
+      { "action": "save_changes", "data": { "title": "Hello again", "text": "Better.", "summary": "A first post.", "link": "https://example.com" } },
+      { "action": "publish" }
+    ],
+    "ends": "done"
+  },
+  {
+    "name": "Posted by hand",
+    "input": { "title": "Hello", "text": "First line." },
+    "steps": [{ "action": "posted_by_hand", "data": { "posted_at": "https://example.com/mine" } }],
+    "ends": "done"
+  },
+  { "name": "Dropped", "input": { "title": "Hello", "text": "First line." }, "steps": [{ "action": "cancel" }], "ends": "stopped" },
+  { "name": "Nobody looks", "input": { "title": "Hello", "text": "First line." }, "steps": [{ "timeout": true }], "ends": "needs_person" }
+]

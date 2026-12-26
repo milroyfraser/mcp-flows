@@ -1,0 +1,30 @@
+{
+  "name": "mcp-flows",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Flows an AI follows and a person approves. Tested like software, run on low-cost AI models.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": "./src/index.js",
+  "engines": {
+    "node": ">=24"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/milroyfraser/mcp-flows.git"
+  },
+  "scripts": {
+    "start": "node src/start.js",
+    "test": "node --test \"test/*.test.js\"",
+    "check": "node src/check.js",
+    "go-live": "node src/go-live.js",
+    "user": "node src/user.js",
+    "score": "node src/score-all.js",
+    "preview": "node test/tools/host.js",
+    "fake-payment": "node scripts/fake-payment.js",
+    "fake-lead": "node scripts/fake-lead.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.5.0"
+  }
+}

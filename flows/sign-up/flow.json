@@ -1,0 +1,104 @@
+{
+  "format": "0.1",
+  "flow": "customer.sign_up",
+  "version": "1.0.0",
+  "title": "Sign up for a plan",
+  "description": "Signs a new customer up for a monthly plan, with extra AI tokens if they want them. The customer chooses on cards, sees the total with tax, and pays on the payment company's own page. Never ask for card numbers.",
+  "input": { "name": "string", "email": "string", "country": ["Finland", "France", "Germany", "Ireland", "Netherlands"] },
+  "starts": ["customer"],
+  "owner": "support",
+  "start": "look_up_prices",
+  "states": {
+    "look_up_prices": { "type": "work", "title": "Look up the prices", "tool": "prices.list" },
+    "choose_plan": {
+      "type": "wait",
+      "title": "Choose a plan",
+      "card": "plan",
+      "takes": { "prices": "look_up_prices.plans" },
+      "time_limit": "1d",
+      "on_timeout": "stopped"
+    },
+    "choose_tokens": {
+      "type": "wait",
+      "title": "Extra AI tokens?",
+      "card": "tokens",
+      "takes": { "prices": "look_up_prices.tokens" },
+      "time_limit": "1d",
+      "on_timeout": "stopped"
+    },
+    "add_up": {
+      "type": "work",
+      "title": "Add up the total",
+      "tool": "order.add_up",
+      "takes": {
+        "name": ["summary.name", "input.name"],
+        "email": ["summary.email", "input.email"],
+        "country": ["summary.country", "input.country"],
+        "plan": ["summary.plan", "choose_plan.plan"],
+        "tokens": ["summary.tokens", "choose_tokens.tokens"]
+      }
+    },
+    "summary": {
+      "type": "wait",
+      "title": "Is this right?",
+      "card": "order",
+      "takes": {
+        "to_fix": "add_up.to_fix",
+        "name": "add_up.name",
+        "email": "add_up.email",
+        "country": "add_up.country",
+        "plan": "add_up.plan",
+        "tokens": "add_up.tokens",
+        "before_tax": "add_up.before_tax",
+        "tax_rate": "add_up.tax_rate",
+        "tax": "add_up.tax",
+        "total": "add_up.total",
+        "monthly": "add_up.monthly"
+      },
+      "time_limit": "1d",
+      "on_timeout": "stopped"
+    },
+    "open_checkout": {
+      "type": "work",
+      "title": "Open the payment page",
+      "tool": "payments.open_checkout",
+      "takes": { "email": "add_up.email", "plan": "add_up.plan", "monthly": "add_up.monthly", "tokens": "add_up.tokens", "once": "add_up.once" }
+    },
+    "pay": {
+      "type": "wait",
+      "title": "Pay on the payment page",
+      "card": "payment",
+      "takes": { "note": "check_payment.note", "total": "add_up.total", "address": "open_checkout.address" },
+      "time_limit": "1d",
+      "on_timeout": "close_checkout"
+    },
+    "check_payment": { "type": "work", "title": "Check the payment", "tool": "payments.check", "takes": { "checkout": "open_checkout.checkout" } },
+    "close_checkout": { "type": "work", "title": "Close the payment page", "tool": "payments.close_checkout", "takes": { "checkout": "open_checkout.checkout" } },
+    "save_customer": {
+      "type": "work",
+      "title": "Save the customer",
+      "tool": "crm.save_customer",
+      "takes": { "name": "add_up.name", "email": "add_up.email", "country": "add_up.country", "plan": "add_up.plan", "tokens": "add_up.tokens", "checkout": "open_checkout.checkout" }
+    },
+    "done": { "type": "end", "title": "Signed up", "card": "welcome", "takes": { "name": "add_up.name", "plan": "add_up.plan", "tokens": "add_up.tokens", "total": "add_up.total" } },
+    "stopped": { "type": "end", "title": "Not signed up" }
+  },
+  "lines": [
+    { "from": "look_up_prices", "to": "choose_plan", "who": "system", "rule": "always" },
+    { "from": "choose_plan", "to": "choose_tokens", "who": "customer", "action": "choose" },
+    { "from": "choose_tokens", "to": "add_up", "who": "customer", "action": "choose" },
+    { "from": "add_up", "to": "summary", "who": "system", "rule": "always" },
+    { "from": "summary", "to": "open_checkout", "who": "customer", "action": "go_to_payment", "rule": "orderIsReady" },
+    { "from": "summary", "to": "add_up", "who": "customer", "action": "save_changes" },
+    { "from": "summary", "to": "stopped", "who": "customer", "action": "cancel" },
+    { "from": "open_checkout", "to": "pay", "who": "system", "rule": "always" },
+    { "from": "pay", "to": "check_payment", "who": "customer", "action": "paid" },
+    { "from": "pay", "to": "close_checkout", "who": "customer", "action": "cancel" },
+    { "from": "check_payment", "to": "save_customer", "who": "system", "rule": "paymentCameIn" },
+    { "from": "check_payment", "to": "stopped", "who": "system", "rule": "checkoutExpired" },
+    { "from": "check_payment", "to": "pay", "who": "system", "rule": "always" },
+    { "from": "close_checkout", "to": "save_customer", "who": "system", "rule": "paidBeforeClosing" },
+    { "from": "close_checkout", "to": "stopped", "who": "system", "rule": "always" },
+    { "from": "save_customer", "to": "done", "who": "system", "rule": "always" }
+  ]
+}

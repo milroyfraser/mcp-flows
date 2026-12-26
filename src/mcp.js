@@ -1,0 +1,157 @@
+// The MCP address. Each flow is one tool that starts a run and gives the first card. A
+// button on the card calls flows_press, which gives the next one.
+//
+// A tool's result has three parts, for three readers:
+//   content            words, for the model and for a client that can't show cards
+//   structuredContent  what the card shows
+//   _meta              the card's code. It's the part the spec keeps from the model
+// So the code may only ever be put in _meta. See engine.js for what it's for.
+
+import { createMcpHandler, fromJsonSchema, McpServer } from "@modelcontextprotocol/server";
+import { press as pressOn } from "./engine.js";
+import { flowsExtension, flowsOf, refusalFor } from "./extension.js";
+import { newestOf } from "./manifest.js";
+import { limitExceptions } from "./map.js";
+import { Refusal } from "./refusal.js";
+import { jsonSchemaOf } from "./shape.js";
+
+export const CARD = "ui://mcp-flows/card.html";
+export const CODE = "mcp-flows/code";
+const CARD_TYPE = "text/html;profile=mcp-app";
+const NAME = "mcp-flows";
+const VERSION = "0.1.0";
+
+// "post.publish" as "start_post_publish", because clients allow no dots in a tool's name.
+// The kinds of run a person has, as the list says them. See `partOf` in engine.js.
+const MOST_RUNS = 50;
+const GROUPS = { for_you: "Waits for you", started: "Started by you", acted: "You acted on", finished: "Finished", watching: "Watching" };
+
+export const toolNameOf = (flow) => `start_${flow.replaceAll(/[.-]/g, "_")}`;
+
+// `page` is the card's HTML. `userOf` gives the person behind a request, from what the tool was called with.
+export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
+  // A flow only an event can start gets no tool.
+  const offered = [...newestOf(engine.flows()).values()].filter(({ manifest }) => manifest.starts);
+  const names = offered.map(({ manifest }) => toolNameOf(manifest.flow));
+  if (new Set(names).size !== names.length) throw new Refusal(422, "names_clash", "Two flows would get the same tool name.");
+
+  // A client that names the flows extension but doesn't say it keeps the proof from the model
+  // gets no proof here either. See section 3 of spec/flows.md.
+  function shown(id, user, context) {
+    const said = flowsOf(context);
+    const { view, code } = engine.show(id, user);
+    const choices = view.actions.map(({ name, label, fields, final, blocked }) => {
+      const notes = [fields.length && `needs ${fields.map(({ name: field, type }) => (Array.isArray(type) ? `${field}: ${type.join(" or ")}` : field)).join(", ")}`, final && "only on the card", blocked && "not possible now"].filter(Boolean);
+      return `- ${name}: ${label}${notes.length ? ` (${notes.join("; ")})` : ""}`;
+    });
+    const words = [`${view.flow}: ${view.title}`, view.text, choices.length && `The person can choose:\n${choices.join("\n")}\nWait for them. Don't choose for them.`, `Run ${view.run}, step ${view.step}.`];
+    return { content: [{ type: "text", text: words.filter(Boolean).join("\n\n") }], structuredContent: { view }, ...(said && said.proof !== true ? {} : { _meta: { [CODE]: code } }) };
+  }
+
+  // What went wrong, in words a person can use. Anything unexpected stays on the server.
+  const answer = (work) => async (input, context) => {
+    try {
+      return await work(input, userOf(context), context);
+    } catch (error) {
+      if (!(error instanceof Refusal)) onProblem(error);
+      const { code, message } = error instanceof Refusal ? { code: error.code, message: refusalFor(error, context) } : { code: "failed", message: "Something went wrong on the server." };
+      return { isError: true, content: [{ type: "text", text: message }], structuredContent: { refused: code, message } };
+    }
+  };
+
+  async function press({ run, step, action, data, code }, user, context) {
+    await pressOn(engine, { run, step, action, data, code, user });
+    return shown(run, user, context);
+  }
+
+  const RUN = { run: { type: "string", description: "The run's ID." }, step: { type: "integer", description: "The step the card was made for." }, action: { type: "string", description: "The choice, by its name." }, data: { type: "object", description: "What the choice needs, by field." } };
+  const ui = { ui: { resourceUri: CARD } };
+
+  // A server is made for each request, so each person is offered only the flows they may start,
+  // the same way the web page lists them. Someone who can't be told gets none.
+  function serverFor({ authInfo } = {}) {
+    let roles = [];
+    try {
+      roles = userOf({ http: { authInfo } }).roles;
+    } catch {
+      // Nobody is signed in on this request. The tools that need a run still say so themselves.
+    }
+    const server = new McpServer(
+      { name: NAME, version: VERSION },
+      { instructions: "These tools run flows: fixed steps that an AI client follows and a person approves. A run stops at a card when a person has to decide. Never decide for the person: show them the card, or tell them what it says and what they can choose. Choices marked \"only on the card\" can't be passed on as text." , extensions: [flowsExtension({ engine, userOf, onProblem })] },
+    );
+    server.registerResource("card", CARD, { mimeType: CARD_TYPE, description: "Shows the card of a run." }, async () => ({ contents: [{ uri: CARD, mimeType: CARD_TYPE, text: page, _meta: { ui: { prefersBorder: true } } }] }));
+
+    for (const definition of offered.filter(({ manifest }) => manifest.starts.some((role) => roles.includes(role)))) {
+      const { flow, version, title, description, input } = definition.manifest;
+      const tools = Object.values(definition.tools);
+      server.registerTool(
+        toolNameOf(flow),
+        {
+          title,
+          description,
+          inputSchema: fromJsonSchema(jsonSchemaOf(input)),
+          // Starting one changes nothing that can't be undone, unless the file has an automatic way there.
+          annotations: { readOnlyHint: false, destructiveHint: limitExceptions(definition).length > 0, idempotentHint: false, openWorldHint: tools.some(({ labels }) => labels.openWorldHint) },
+          _meta: ui,
+        },
+        answer(async (given, user, context) => shown((await engine.start({ flow, version, input: given, user })).id, user, context)),
+      );
+    }
+
+    server.registerTool(
+      "flows_runs",
+      {
+        title: "List runs",
+        description: "Lists this person's runs, newest first: the ones that wait for them, the ones they started, the ones they made a choice on, and the ones they watch as a flow's owner. Give `group` to get only one kind.",
+        inputSchema: fromJsonSchema({ type: "object", properties: { group: { enum: Object.keys(GROUPS) } }, additionalProperties: false }),
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      },
+      answer(async ({ group }, user) => {
+        const all = engine.runsOf(user, { group });
+        const lines = all.slice(0, MOST_RUNS).map(({ run: { id }, group: kind }) => {
+          try {
+            const { view } = engine.show(id, user);
+            const waits = kind !== "for_you" && view.waits_for.length ? ` Waits for ${view.waits_for.join(" or ")}.` : "";
+            return `- ${GROUPS[kind]}: ${view.flow}: ${view.title}.${waits} Run ${id}`;
+          } catch {
+            return `- ${GROUPS[kind]}: a run whose flow version isn't loaded. Run ${id}`;
+          }
+        });
+        if (all.length > MOST_RUNS) lines.push(`${all.length - MOST_RUNS} older runs aren't listed.`);
+        return { content: [{ type: "text", text: lines.join("\n") || "There are no runs." }] };
+      }),
+    );
+    server.registerTool(
+      "flows_open",
+      { title: "Open a run", description: "Shows the card of a run.", inputSchema: fromJsonSchema({ type: "object", properties: { run: RUN.run }, required: ["run"], additionalProperties: false }), annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }, _meta: ui },
+      answer(async ({ run }, user, context) => shown(run, user, context)),
+    );
+    server.registerTool(
+      "flows_answer",
+      {
+        title: "Pass on an answer",
+        description: "Passes on what the person chose, for a client that can't show cards. Only use it after the person said their choice. Choices that can't be undone are refused here.",
+        inputSchema: fromJsonSchema({ type: "object", properties: RUN, required: ["run", "step", "action"], additionalProperties: false }),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+        _meta: ui,
+      },
+      answer(({ run, step, action, data }, user, context) => press({ run, step, action, data }, user, context)),
+    );
+    server.registerTool(
+      "flows_press",
+      {
+        title: "Press a button on a card",
+        description: "Used by the card itself.",
+        inputSchema: fromJsonSchema({ type: "object", properties: { ...RUN, code: { type: "string" } }, required: ["run", "step", "action", "code"], additionalProperties: false }),
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+        // Keeps it out of the model's list. That's only tidy: the code is what protects it.
+        _meta: { ui: { resourceUri: CARD, visibility: ["app"] } },
+      },
+      answer(press),
+    );
+    return server;
+  }
+
+  return createMcpHandler(serverFor, { onerror: onProblem, maxRequestBodySize: 1_000_000 });
+}

@@ -1,0 +1,22 @@
+/* The web page. It comes after the card's own style, and uses its colours and buttons. */
+body { background: var(--sunken); }
+main { max-width: 760px; margin: 0 auto; padding: 28px 20px 60px; }
+h2 { margin: 30px 0 10px; font-size: 15px; font-weight: 600; }
+.rows, .history { margin: 0; padding: 0; list-style: none; border: 1px solid var(--soft-line); border-radius: 12px; background: var(--page); }
+.rows li + li, .history li + li { border-top: 1px solid var(--soft-line); }
+.rows a { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 12px 16px; text-decoration: none; }
+.rows a:hover { background: var(--sunken); }
+.rows li:first-child a { border-radius: 12px 12px 0 0; }
+.rows li:last-child a { border-radius: 0 0 12px 12px; }
+.rows li:only-child a { border-radius: 12px; }
+.rows .name { font-weight: 600; overflow-wrap: anywhere; }
+.rows .note { grid-column: 1 / -1; margin: 0; }
+.status { align-self: start; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.status.needs_person { color: var(--alert); font-weight: 600; }
+.status.ended { color: var(--good); }
+iframe.card { display: block; width: 100%; height: 160px; margin-top: 14px; border: 1px solid var(--soft-line); border-radius: 12px; background: var(--page); }
+.history li { padding: 12px 16px; }
+.history .note { margin: 0; }
+details { margin-top: 6px; font-size: 13px; color: var(--muted); }
+summary { cursor: pointer; }
+pre { margin: 8px 0 0; padding: 10px 12px; border-radius: 8px; font-size: 12px; color: var(--ink); background: var(--sunken); white-space: pre-wrap; overflow-wrap: anywhere; }

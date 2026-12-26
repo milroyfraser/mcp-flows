@@ -1,0 +1,4 @@
+[
+  {"name": "Hot", "input": {"lead": "lead-1"}, "gives": {"lead.sort": [{"kind": "hot"}]}, "steps": [], "ends": "with_sales"},
+  {"name": "Not hot", "input": {"lead": "lead-2"}, "gives": {"lead.sort": [{"kind": "normal"}]}, "steps": [], "ends": "sorted"}
+]

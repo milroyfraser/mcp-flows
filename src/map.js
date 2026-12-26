@@ -1,0 +1,336 @@
+// Checks a flow without running it. Each line it gives is something to fix, in plain
+// words. None means the map is sound: every state can be reached and can end, every name
+// points to something real, and nothing that can't be undone happens without a person.
+
+import { baseType, fits, isOptional, shapeProblems } from "./shape.js";
+import { looksLikeSecret } from "./text.js";
+
+const UNITS = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 };
+// "3d" as milliseconds, or null when it isn't a time.
+export function duration(text) {
+  const [, count, unit] = /^([1-9]\d{0,3})([smhd])$/.exec(typeof text === "string" ? text : "") ?? [];
+  return count ? Number(count) * UNITS[unit] : null;
+}
+
+// In every flow. A file can lead to needs_person, but can't define either.
+export const BUILT_IN = ["needs_person", "cancelled"];
+
+const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const isText = (value) => typeof value === "string" && value.trim() !== "";
+const ID = /^[a-z][a-z0-9_]{0,39}$/;
+const FLOW = /^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)*$/;
+const VERSION = /^\d+\.\d+\.\d+$/;
+const LABELS = ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"];
+
+// What each part of the file can hold. Anything else is refused, so a misspelled word is
+// found here and not at run time.
+const PARTS = {
+  file: ["format", "flow", "version", "title", "description", "input", "starts", "starts_on", "owner", "start", "states", "lines"],
+  starts_on: ["connection", "event"],
+  work: ["type", "title", "tool", "takes"],
+  wait: ["type", "title", "card", "takes", "time_limit", "on_timeout", "without_person"],
+  end: ["type", "title", "card", "takes"],
+  line: ["from", "to", "who", "action", "rule", "limit_exception"],
+  tool: ["description", "labels", "deterministic", "data", "model", "examplesOwner", "examples", "passMark", "connections", "input", "output", "time_limit", "run", "prompt"],
+  card: ["shows", "actions", "labels", "text"],
+};
+const extras = (value, part, where) => Object.keys(value).filter((key) => !PARTS[part].includes(key)).map((key) => `${where}: "${key}" isn't a part of the format.`);
+const own = (object, key) => (isObject(object) && typeof key === "string" && Object.hasOwn(object, key) ? object[key] : undefined);
+
+export const isLocalModel = (model) => typeof model === "string" && /^ollama\/.+/.test(model) && !/[:-]cloud$/.test(model);
+
+function toolProblems(name, tool) {
+  const where = `The tool ${name}`;
+  if (!isObject(tool)) return [`${where} must be an object.`];
+  const problems = [...extras(tool, "tool", where), ...shapeProblems(tool.input, `${where}, input`), ...shapeProblems(tool.output, `${where}, output`)];
+  if (!isText(tool.description)) problems.push(`${where} needs a description.`);
+  for (const label of LABELS) if (typeof own(tool.labels, label) !== "boolean") problems.push(`${where} must set ${label} to true or false.`);
+  if (tool.labels?.readOnlyHint && tool.labels?.destructiveHint) problems.push(`${where} can't be both read-only and destructive.`);
+  if (typeof tool.deterministic !== "boolean") problems.push(`${where} must set deterministic to true or false.`);
+  if (tool.data !== undefined && !["local_only", "anywhere"].includes(tool.data)) problems.push(`${where}: data is "local_only" or "anywhere".`);
+  if (tool.connections !== undefined && !(Array.isArray(tool.connections) && tool.connections.every(isText))) problems.push(`${where}: connections must be a list of names.`);
+  if (tool.time_limit !== undefined && !duration(tool.time_limit)) problems.push(`${where}: its time limit must look like 30s or 2m.`);
+  if (tool.deterministic === true && typeof tool.run !== "function") problems.push(`${where} needs a run function.`);
+  if (tool.deterministic === false) {
+    if (!isText(tool.prompt)) problems.push(`${where} needs a prompt.`);
+    if (tool.run !== undefined) problems.push(`${where} is a prompt, so it can't have a run function.`);
+    if (tool.labels?.readOnlyHint !== true) problems.push(`${where} is a prompt, so it must be read-only.`);
+    if (tool.connections?.length) problems.push(`${where} is a prompt, so it can't use a connection.`);
+    // Words of its own could carry a stranger's text further, and can't be scored as right or wrong.
+    const given = isObject(tool.output) ? Object.values(tool.output) : [];
+    if (!given.length || !given.every((type) => Array.isArray(type) || ["boolean", "integer", "number"].includes(baseType(type)))) problems.push(`${where} is a prompt, so each field it gives must be a fixed set, true or false, or a number.`);
+    if (!isText(tool.examplesOwner)) problems.push(`${where} needs an owner for its examples.`);
+    if (!Array.isArray(tool.examples) || !tool.examples.length) problems.push(`${where} needs checked examples.`);
+    if (tool.passMark !== undefined && !(typeof tool.passMark === "number" && tool.passMark > 0 && tool.passMark <= 1)) problems.push(`${where}: passMark is the part of the examples that must be right, such as 0.9.`);
+    if (!isText(tool.model)) problems.push(`${where} needs a model.`);
+    else if (tool.data !== "anywhere" && !isLocalModel(tool.model)) problems.push(`${where} is local only, so its model must be a local one.`);
+  }
+  return problems;
+}
+
+function cardProblems(name, card) {
+  const where = `The card ${name}`;
+  if (!isObject(card)) return [`${where} must be an object.`];
+  const problems = [...extras(card, "card", where), ...shapeProblems(card.shows, `${where}, what it shows`)];
+  if (typeof card.text !== "function") problems.push(`${where} needs a text version.`);
+  if (!isObject(card.actions)) return [...problems, `${where} needs a list of actions. It can be empty on an end state.`];
+  for (const [action, shape] of Object.entries(card.actions)) {
+    if (!ID.test(action)) problems.push(`${where}: "${action}" isn't a name for an action.`);
+    problems.push(...shapeProblems(shape, `${where}, ${action}`));
+    if (action === "on_timeout") problems.push(`${where}: "on_timeout" is taken.`);
+    // The engine writes these two names into a step's data itself.
+    for (const taken of ["action", "without_person"]) if (isObject(shape) && Object.hasOwn(shape, taken)) problems.push(`${where}, ${action}: "${taken}" is taken.`);
+  }
+  if (card.labels !== undefined) {
+    const named = new Set([card.shows, card.actions, ...Object.values(card.actions)].filter(isObject).flatMap(Object.keys));
+    if (!isObject(card.labels) || !Object.values(card.labels).every(isText)) problems.push(`${where}: labels must be a list of names and their words.`);
+    else for (const name of Object.keys(card.labels)) if (!named.has(name)) problems.push(`${where} has a label for ${name}, which isn't on it.`);
+  }
+  return problems;
+}
+
+// Every string in the file, to look for keys that shouldn't be there.
+const strings = (value) => (typeof value === "string" ? [value] : value !== null && typeof value === "object" ? Object.values(value).flatMap(strings) : []);
+
+export function mapProblems({ manifest, tools, rules, cards }) {
+  if (!isObject(manifest)) return ["The flow file must be an object."];
+  const problems = extras(manifest, "file", "The file");
+  if (manifest.format !== "0.1") problems.push('The format must be "0.1".');
+  if (!FLOW.test(manifest.flow ?? "")) problems.push("The flow needs a name, such as refund.request.");
+  if (!VERSION.test(manifest.version ?? "")) problems.push("The flow needs a version, such as 1.0.0.");
+  if (!isText(manifest.title)) problems.push("The flow needs a title.");
+  if (!isText(manifest.description)) problems.push("The flow needs a description.");
+  if (!isText(manifest.owner) || manifest.owner === "system") problems.push("The flow needs an owner: the role that helps a run that's stuck.");
+  // When an event starts it, there may be no person who can.
+  if (!(manifest.starts === undefined && manifest.starts_on !== undefined) && (!Array.isArray(manifest.starts) || !manifest.starts.length || !manifest.starts.every(isText))) problems.push("The flow needs a list of who can start it, or starts_on.");
+  if (manifest.starts_on !== undefined) {
+    if (!isObject(manifest.starts_on)) problems.push("starts_on must name a connection and an event.");
+    else {
+      problems.push(...extras(manifest.starts_on, "starts_on", "starts_on"));
+      // It's the last part of the address events come in at, so it can't be just any text.
+      if (!isText(manifest.starts_on.connection) || !ID.test(manifest.starts_on.connection)) problems.push("starts_on needs the name of a connection, such as payments.");
+      if (!isText(manifest.starts_on.event)) problems.push("starts_on needs the name of an event, such as payment.failed.");
+    }
+  }
+  problems.push(...shapeProblems(manifest.input, "The input"));
+  if (strings(manifest).some(looksLikeSecret)) problems.push("The file seems to hold a key or a token. Keep those in the environment.");
+  if (!isObject(manifest.states) || !Object.keys(manifest.states).length || !Array.isArray(manifest.lines) || !manifest.lines.every(isObject)) return [...problems, "A flow needs states and lines."];
+
+  const { states, lines } = manifest;
+  const at = (id) => own(states, id);
+  const from = (id) => lines.filter((line) => line.from === id);
+
+  for (const [id, state] of Object.entries(states)) {
+    if (!ID.test(id) || id === "input") problems.push(`"${id}" isn't a name for a state.`);
+    if (BUILT_IN.includes(id)) problems.push(`"${id}" is built in, so a file can't define it.`);
+    if (!isObject(state) || !["work", "wait", "end"].includes(state.type)) {
+      problems.push(`${id} must be a work, wait or end state.`);
+      continue;
+    }
+    problems.push(...extras(state, state.type, id));
+    if (!isText(state.title)) problems.push(`${id} needs a title.`);
+    if (state.type === "work" && !own(tools, state.tool)) problems.push(`${id} calls a tool that isn't there: ${state.tool}.`);
+    if (state.type !== "work" && state.card !== undefined) {
+      const card = own(cards, state.card);
+      const count = isObject(card?.actions) ? Object.keys(card.actions).length : 0;
+      if (!card) problems.push(`${id} shows a card that isn't there: ${state.card}.`);
+      else if (state.type === "wait" && !count) problems.push(`${id} waits for a person, so its card needs at least one action.`);
+      else if (state.type === "end" && count) problems.push(`${id} is an end state, so its card can't have actions.`);
+    }
+    if (state.type === "wait") {
+      if (!duration(state.time_limit)) problems.push(`${id} needs a time limit, such as 3d.`);
+      if (state.card === undefined && state.on_timeout === undefined) problems.push(`${id} only waits, so it needs on_timeout.`);
+      if (state.on_timeout !== undefined && state.on_timeout !== "needs_person" && !at(state.on_timeout)) problems.push(`${id}: on_timeout leads to a state that isn't there.`);
+    }
+  }
+  for (const [name, tool] of Object.entries(tools)) problems.push(...toolProblems(name, tool));
+  for (const [name, card] of Object.entries(cards)) problems.push(...cardProblems(name, card));
+  if (!at(manifest.start)) problems.push("start must name one of the states.");
+
+  for (const line of lines) {
+    const where = `The line from ${line.from} to ${line.to}`;
+    problems.push(...extras(line, "line", where));
+    if (!at(line.from) || (!at(line.to) && line.to !== "needs_person")) {
+      problems.push(`${where} must join two states.`);
+      continue;
+    }
+    if (at(line.from).type === "end") problems.push(`${where} leaves an end state.`);
+    if (!isText(line.who)) problems.push(`${where} must say who moves it.`);
+    if (line.rule !== undefined && typeof own(rules, line.rule) !== "function") problems.push(`${where} names a rule that isn't there: ${line.rule}.`);
+    if (line.limit_exception !== undefined && typeof line.limit_exception !== "boolean") problems.push(`${where}: limit_exception is true or false.`);
+    if (line.who === "system") {
+      if (at(line.from).type === "wait") problems.push(`${where}: only a person or on_timeout can leave a wait state.`);
+      if (line.rule === undefined) problems.push(`${where} needs a rule.`);
+      if (line.action !== undefined) problems.push(`${where}: only a person's line has an action.`);
+    } else {
+      const actions = at(line.from).type === "wait" ? own(cards, at(line.from).card)?.actions : null;
+      if (!actions) problems.push(`${where}: a person can only move a run from a state with a card.`);
+      else if (!own(actions, line.action)) problems.push(`${where} needs an action its card has.`);
+    }
+  }
+  // A step that may go on without a person names the one choice that is made then. It has to be
+  // a choice with nothing to fill in, because nobody is there to fill it in.
+  // It may carry a rule of its own, `when`, that is only asked when nobody is there.
+  for (const [id, state] of Object.entries(states)) {
+    if (!isObject(state) || state.type !== "wait" || state.without_person === undefined) continue;
+    const mark = markOf(state);
+    if (!mark) {
+      problems.push(`${id}: without_person is an action's name, or { action, when }.`);
+      continue;
+    }
+    const shape = own(own(cards, state.card)?.actions, mark.action);
+    if (!isObject(shape)) problems.push(`${id}: without_person must name an action of its card.`);
+    else if (Object.keys(shape).length) problems.push(`${id}: without_person needs an action with nothing to fill in.`);
+    if (mark.when !== undefined && typeof own(rules, mark.when) !== "function") problems.push(`${id}: without_person names a rule that isn't there: ${mark.when}.`);
+    else if (mark.when === "always") problems.push(`${id}: without_person needs a real rule in when. "always" isn't one.`);
+  }
+  if (problems.length) return problems;
+
+  for (const [id, state] of Object.entries(states)) {
+    if (state.type === "work" && !from(id).length) problems.push(`Nothing leads on from ${id}.`);
+    const sure = from(id).findIndex((line) => line.who === "system" && line.rule === "always");
+    if (sure >= 0 && sure < from(id).length - 1) problems.push(`The first line from ${id} that fits is followed, so nothing can come after "always".`);
+    if (state.card) for (const action of Object.keys(cards[state.card].actions)) if (!from(id).some((line) => line.action === action)) problems.push(`The action ${action} on ${id} leads nowhere.`);
+  }
+
+  // Every state can be reached, and can reach an end.
+  const timeouts = Object.entries(states).filter(([, { on_timeout: to }]) => to && to !== "needs_person").map(([id, { on_timeout: to }]) => [id, to]);
+  const edges = [...lines.filter(({ to }) => to !== "needs_person").map(({ from: a, to: b }) => [a, b]), ...timeouts];
+  const reached = reach([manifest.start], edges);
+  for (const id of Object.keys(states)) problems.push(...takesProblems({ manifest, tools, cards }, id));
+  const ends = Object.keys(states).filter((id) => states[id].type === "end");
+  const canEnd = reach(ends, edges.map(([a, b]) => [b, a]));
+  if (!ends.length) problems.push("The flow needs an end state.");
+  for (const id of Object.keys(states)) {
+    if (!reached.has(id)) problems.push(`Nothing leads to ${id}.`);
+    else if (ends.length && !canEnd.has(id)) problems.push(`A run in ${id} could never end.`);
+  }
+
+  // What can't be undone needs a person right before it, or a limit the file declares.
+  for (const [id, state] of Object.entries(states)) {
+    if (state.type !== "work" || !tools[state.tool].labels.destructiveHint) continue;
+    if (manifest.start === id) problems.push(`${id} can't be undone, so a run can't start there.`);
+    if (timeouts.some(([, to]) => to === id)) problems.push(`${id} can't be undone, so it can't follow from time running out.`);
+    for (const line of lines) {
+      if (line.to !== id || line.who !== "system") continue;
+      if (!line.limit_exception) problems.push(`${id} can't be undone, so the line from ${line.from} needs a person, or limit_exception with a rule.`);
+      else if (line.rule === "always") problems.push(`The line from ${line.from} to ${id} needs a real limit. "always" isn't one.`);
+    }
+  }
+  // A marked choice is made by nobody, so where it can lead to something that can't be undone it
+  // needs a limit of its own too.
+  for (const { state, action, when } of handedSteps({ manifest })) {
+    if (when === undefined && isFinal({ manifest, tools }, lines.filter((line) => line.from === state && line.action === action).map(({ to }) => to))) problems.push(`${state}: ${action} can lead to something that can't be undone, so without_person needs a rule: { action, when }.`);
+  }
+  return problems;
+}
+
+// The steps that go on without a person once a run is handed over, each with the choice made there.
+// The mark of a step that may go on without a person, as { action, when }: the one choice made
+// then, and the rule that is asked only then. `when` is undefined when the mark has none. Null
+// when there is no mark, or it isn't written right.
+export function markOf(state) {
+  const mark = state?.without_person;
+  if (typeof mark === "string") return { action: mark, when: undefined };
+  if (!isObject(mark) || typeof mark.action !== "string" || Object.keys(mark).some((key) => key !== "action" && key !== "when")) return null;
+  if (mark.when !== undefined && typeof mark.when !== "string") return null;
+  return { action: mark.action, when: mark.when };
+}
+
+export const handedSteps = ({ manifest }) => Object.entries(manifest.states).filter(([, state]) => markOf(state)).map(([id, state]) => ({ state: id, ...markOf(state) }));
+
+// The automatic ways to something that can't be undone. The person who publishes accepts them.
+// The same for a run that was handed over: the marked choices that can lead to something that
+// can't be undone, each with the rule that limits it.
+export const handedLimits = ({ manifest, tools }) =>
+  handedSteps({ manifest }).flatMap(({ state, action, when }) => [...new Set(manifest.lines.filter((line) => line.from === state && line.action === action).map(({ to }) => to))].filter((to) => isFinal({ manifest, tools }, [to])).map((to) => ({ from: state, to, rule: when, handed_over: true })));
+
+export const limitExceptions = ({ manifest }) => manifest.lines.filter(({ limit_exception }) => limit_exception).map(({ from, to, rule }) => ({ from, to, rule }));
+
+// Whether moving on from one of these states can lead to something that can't be undone before
+// another person looks. Such a move needs a press on a real card. See engine.js.
+// On a run that was handed over, a marked step is no stop either: `handed` holds the roles whose
+// choices were given away, and the lines of those roles are followed from each marked step.
+export function isFinal({ manifest, tools }, ids, handed = null) {
+  const marks = handed === null ? [] : Object.entries(manifest.states).filter(([, state]) => markOf(state));
+  const edges = [
+    ...marks.flatMap(([id, state]) => manifest.lines.filter((line) => line.from === id && line.action === markOf(state).action && handed.includes(line.who)).map(({ from, to }) => [from, to])),
+    ...manifest.lines.filter(({ who }) => who === "system").map(({ from, to }) => [from, to]),
+    ...Object.entries(manifest.states).filter(([, { on_timeout }]) => on_timeout).map(([from, { on_timeout }]) => [from, on_timeout]),
+  ];
+  return [...reach(ids, edges)].some((id) => manifest.states[id]?.type === "work" && tools[manifest.states[id].tool].labels.destructiveHint);
+}
+
+function reach(starts, edges) {
+  const seen = new Set(starts);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const [from, to] of edges) {
+      if (seen.has(from) && !seen.has(to)) {
+        seen.add(to);
+        grew = true;
+      }
+    }
+  }
+  return seen;
+}
+
+// The type a path such as "input.amount" or "classify.reason" holds, or undefined.
+function typesAt({ manifest, tools, cards }, path) {
+  const [head, field, ...more] = String(path).split(".");
+  if (more.length || !field) return [];
+  if (head === "input") return [own(manifest.input, field)].filter(Boolean);
+  const state = own(manifest.states, head);
+  if (state?.type === "work") return [own(tools[state.tool].output, field)].filter(Boolean);
+  if (!state?.card) return [];
+  const { actions } = cards[state.card];
+  if (field === "action") return [Object.keys(actions)];
+  return Object.values(actions).map((shape) => own(shape, field)).filter(Boolean);
+}
+
+// Whether a run can get to a state before any of these places has a value. Leaves out every way
+// on that gives one of them a value, and looks whether the state can still be reached.
+function canMiss({ manifest, tools, cards }, paths, id) {
+  const places = paths.map((path) => path.split("."));
+  const given = (shape, field) => Object.hasOwn(shape, field) && !isOptional(shape[field]);
+  if (places.some(([head, field]) => head === "input" && given(manifest.input, field))) return false;
+  const gives = (from, action) =>
+    places.some(([head, field]) => {
+      if (head !== from) return false;
+      const { type, tool, card } = manifest.states[from];
+      if (type === "work") return given(tools[tool].output, field);
+      return action !== undefined && (field === "action" || given(cards[card].actions[action], field));
+    });
+  const edges = [
+    ...manifest.lines.filter(({ from, action }) => !gives(from, action)).map(({ from, to }) => [from, to]),
+    // Time running out gives nothing.
+    ...Object.entries(manifest.states).filter(([, { on_timeout }]) => on_timeout).map(([from, { on_timeout }]) => [from, on_timeout]),
+  ];
+  return reach([manifest.start], edges).has(id);
+}
+
+// `takes` says where each field of a tool or a card comes from. A list of places means the
+// first one that has a value.
+function takesProblems(definition, id) {
+  const state = definition.manifest.states[id];
+  const wanted = state.type === "work" ? definition.tools[state.tool].input : state.card ? definition.cards[state.card].shows : null;
+  if (!wanted) return state.takes === undefined ? [] : [`${id} has no use for takes.`];
+  const takes = state.takes ?? {};
+  if (!isObject(takes)) return [`${id}: takes must be an object.`];
+  const problems = Object.keys(takes).filter((field) => !Object.hasOwn(wanted, field)).map((field) => `${id} takes "${field}", which nothing there asks for.`);
+  for (const [field, type] of Object.entries(wanted)) {
+    const paths = own(takes, field);
+    if (paths === undefined) {
+      if (!isOptional(type)) problems.push(`${id} doesn't say where "${field}" comes from.`);
+      continue;
+    }
+    const before = problems.length;
+    for (const path of [paths].flat()) {
+      const types = typesAt(definition, path);
+      if (!types.length) problems.push(`${id}: "${field}" comes from ${path}, which isn't there.`);
+      else if (!types.every((one) => fits(one, type))) problems.push(`${id}: "${field}" comes from ${path}, which has another type.`);
+    }
+    if (problems.length === before && !isOptional(type) && canMiss(definition, [paths].flat(), id)) problems.push(`${id} needs "${field}", but a run can get there without it.`);
+  }
+  return problems;
+}

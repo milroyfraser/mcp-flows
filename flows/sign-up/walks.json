@@ -1,0 +1,99 @@
+[
+  {
+    "name": "Pays at once",
+    "input": {"name": "Ana Example", "email": "ana@example.com", "country": "Finland"},
+    "steps": [
+      {"action": "choose", "data": {"plan": "Starter"}},
+      {"action": "choose", "data": {"tokens": "1 million"}},
+      {"action": "go_to_payment"},
+      {"action": "paid"}
+    ],
+    "ends": "done"
+  },
+  {
+    "name": "Changes the order, and the payment is slow",
+    "input": {"name": "Ana Example", "email": "ana@example.com", "country": "Finland"},
+    "gives": {"payments.check": [{"status": "open", "note": "Not yet."}]},
+    "steps": [
+      {"action": "choose", "data": {"plan": "Starter"}},
+      {"action": "choose", "data": {"tokens": "1 million"}},
+      {"action": "save_changes", "data": {"name": "Ana Example", "email": "ana@example.com", "country": "Germany", "plan": "Team", "tokens": "None"}},
+      {"action": "go_to_payment"},
+      {"action": "paid"},
+      {"action": "paid"}
+    ],
+    "ends": "done"
+  },
+  {
+    "name": "Stops at the summary",
+    "input": {"name": "Ana Example", "email": "ana@example.com", "country": "Finland"},
+    "steps": [
+      {"action": "choose", "data": {"plan": "Starter"}},
+      {"action": "choose", "data": {"tokens": "1 million"}},
+      {"action": "cancel"}
+    ],
+    "ends": "stopped"
+  },
+  {
+    "name": "Stops at the payment",
+    "input": {"name": "Ana Example", "email": "ana@example.com", "country": "Finland"},
+    "steps": [
+      {"action": "choose", "data": {"plan": "Starter"}},
+      {"action": "choose", "data": {"tokens": "1 million"}},
+      {"action": "go_to_payment"},
+      {"action": "cancel"}
+    ],
+    "ends": "stopped"
+  },
+  {
+    "name": "Paid just before the page closed",
+    "input": {"name": "Ana Example", "email": "ana@example.com", "country": "Finland"},
+    "gives": {"payments.close_checkout": [{"status": "paid"}]},
+    "steps": [
+      {"action": "choose", "data": {"plan": "Starter"}},
+      {"action": "choose", "data": {"tokens": "1 million"}},
+      {"action": "go_to_payment"},
+      {"timeout": true}
+    ],
+    "ends": "done"
+  },
+  {
+    "name": "The payment page ran out",
+    "input": {"name": "Ana Example", "email": "ana@example.com", "country": "Finland"},
+    "gives": {"payments.check": [{"status": "expired"}]},
+    "steps": [
+      {"action": "choose", "data": {"plan": "Starter"}},
+      {"action": "choose", "data": {"tokens": "1 million"}},
+      {"action": "go_to_payment"},
+      {"action": "paid"}
+    ],
+    "ends": "stopped"
+  },
+  {
+    "name": "No plan chosen in time",
+    "input": {"name": "Ana Example", "email": "ana@example.com", "country": "Finland"},
+    "steps": [
+      {"timeout": true}
+    ],
+    "ends": "stopped"
+  },
+  {
+    "name": "No tokens chosen in time",
+    "input": {"name": "Ana Example", "email": "ana@example.com", "country": "Finland"},
+    "steps": [
+      {"action": "choose", "data": {"plan": "Starter"}},
+      {"timeout": true}
+    ],
+    "ends": "stopped"
+  },
+  {
+    "name": "The summary is left alone",
+    "input": {"name": "Ana Example", "email": "ana@example.com", "country": "Finland"},
+    "steps": [
+      {"action": "choose", "data": {"plan": "Starter"}},
+      {"action": "choose", "data": {"tokens": "1 million"}},
+      {"timeout": true}
+    ],
+    "ends": "stopped"
+  }
+]

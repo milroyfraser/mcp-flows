@@ -1,0 +1,30 @@
+{
+  "format": "0.1",
+  "flow": "payment.follow_up",
+  "version": "1.0.0",
+  "title": "Follow up a failed payment",
+  "description": "Reminds a customer whose payment failed, waits three days, and pauses the account if the money still hasn't come in.",
+  "input": { "payment": "string", "customer": "string", "name": "string", "email": "string", "amount": "money", "address": "url" },
+  "starts_on": { "connection": "payments", "event": "payment.failed" },
+  "owner": "support",
+  "start": "remind",
+  "states": {
+    "remind": {
+      "type": "work",
+      "title": "Send a reminder",
+      "tool": "reminder.send",
+      "takes": { "name": "input.name", "email": "input.email", "amount": "input.amount", "address": "input.address" }
+    },
+    "time_to_pay": { "type": "wait", "title": "Three days to pay", "time_limit": "3d", "on_timeout": "check" },
+    "check": { "type": "work", "title": "Check the payment", "tool": "payments.check_paid", "takes": { "payment": "input.payment" } },
+    "pause": { "type": "work", "title": "Pause the account", "tool": "account.pause", "takes": { "customer": "input.customer" } },
+    "paid": { "type": "end", "title": "Paid after all" },
+    "paused": { "type": "end", "title": "Account paused" }
+  },
+  "lines": [
+    { "from": "remind", "to": "time_to_pay", "who": "system", "rule": "always" },
+    { "from": "check", "to": "paid", "who": "system", "rule": "wasPaid" },
+    { "from": "check", "to": "pause", "who": "system", "rule": "stillUnpaid" },
+    { "from": "pause", "to": "paused", "who": "system", "rule": "always" }
+  ]
+}

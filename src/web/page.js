@@ -1,0 +1,230 @@
+// The web page: the list of runs, and one run with its card and history. It holds no rules.
+// The card is the same page an AI client shows (src/card), in a frame, and this page plays
+// the client for it: it passes the card's calls on to the server. See src/web.js.
+//
+// Everything from a run is set as text, never as HTML.
+
+(() => {
+  const CODE = "mcp-flows/code";
+  const STATUS = { waiting: "Waiting", working: "Working", needs_person: "Needs a person", ended: "Finished", unknown: "Can't be shown" };
+  const base = location.pathname.replace(/\/+$/, "");
+  const root = document.getElementById("page");
+  // What's open: a run, or the form that starts a flow (`start`). `frame` holds its card.
+  let open = null;
+  let card = null;
+  let list = { runs: null, flows: null, more: 0, problem: "", you: "" };
+
+  /* ---------- Talking to the server ---------- */
+
+  async function api(path, body) {
+    const response = await fetch(base + path, body === undefined ? { cache: "no-store" } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    // Signed out: opening the page again leads to the sign-in.
+    if (response.status === 401) location.reload();
+    return { ok: response.ok, ...(await response.json()) };
+  }
+  // An answer of the server, as the result of a tool that the card knows.
+  const resultOf = ({ ok, view, code, refused, message }) => (ok && view ? { structuredContent: { view }, _meta: { [CODE]: code } } : { isError: true, structuredContent: { refused, message: message ?? "Something went wrong." } });
+  // A flow's start, as a card with one button.
+  const formOf = ({ flow, title, fields }) => ({ structuredContent: { view: { run: `new:${flow}`, step: 0, flow: "Start a flow", state: "new", title, status: "waiting", fields: [], problem: null, actions: [{ name: "start", label: "Start", fields, final: false, blocked: false }], text: title } } });
+
+  /* ---------- Playing the client for the card ---------- */
+
+  const toCard = (here, message) => here === open && here.frame?.contentWindow?.postMessage({ jsonrpc: "2.0", ...message }, "*");
+
+  window.addEventListener("message", async ({ data, source }) => {
+    const here = open;
+    if (!here?.frame || source !== here.frame.contentWindow || data?.jsonrpc !== "2.0" || data.method === undefined) return;
+    const { id, method, params } = data;
+    if (method === "ui/initialize") toCard(here, { id, result: { protocolVersion: "2026-01-26", hostInfo: { name: "mcp-flows-web", version: "0.1.0" }, hostCapabilities: {}, hostContext: {} } });
+    else if (method === "ui/notifications/initialized") toCard(here, { method: "ui/notifications/tool-result", params: here.first });
+    else if (method === "ui/notifications/size-changed") here.frame.style.height = `${Math.max(0, Number(params?.height) || 0)}px`;
+    else if (method === "tools/call") {
+      try {
+        toCard(here, { id, result: await called(here, params.name, params.arguments ?? {}) });
+      } catch {
+        toCard(here, { id, error: { code: -32000, message: "The server didn't answer." } });
+      }
+    } else if (method === "ui/open-link") {
+      if (/^https?:\/\//.test(params?.url)) window.open(params.url, "_blank", "noopener,noreferrer");
+      toCard(here, { id, result: {} });
+    } else if (id !== undefined) toCard(here, { id, result: {} });
+  });
+
+  async function called(here, name, { step, action, data, code }) {
+    const isPress = name === "flows_press";
+    // The form has nothing to look up.
+    if (here.start && !isPress) return here.first;
+    here.busy += isPress;
+    here.lost.hidden = true;
+    try {
+      const answer = here.start ? await api(`/flows/${encodeURIComponent(here.start)}`, { input: data ?? {} }) : await api(`/runs/${encodeURIComponent(here.run)}`, isPress ? { step, action, data, code } : undefined);
+      if (here.start && answer.ok) {
+        Object.assign(here, { start: null, run: answer.view.run });
+        if (here === open) window.history.replaceState(null, "", `#run/${here.run}`);
+      }
+      took(here, answer);
+      return resultOf(answer);
+    } catch (error) {
+      // The run may have started all the same, and the form can't know.
+      if (here.start) here.lost.hidden = false;
+      throw error;
+    } finally {
+      here.busy -= isPress;
+    }
+  }
+
+  // Keeps what the server said about the open run.
+  function took(here, { view, history }) {
+    if (view) here.step = view.step;
+    if (!history || here !== open) return;
+    const grew = history.length !== here.history?.length;
+    here.history = history;
+    if (grew) drawHistory(here);
+  }
+
+  // The run may move without this page: a time limit, an event, or the other door.
+  async function look() {
+    const here = open;
+    if (document.hidden) return;
+    if (!here) return loadList();
+    if (here.start || here.busy || !here.frame || here.left) return;
+    const answer = await api(`/runs/${encodeURIComponent(here.run)}`).catch(() => null);
+    if (here !== open || here.busy) return;
+    // The run went on, and this person has no part in it any more: the card and the history go.
+    if (answer?.refused === "no_run") {
+      here.left = true;
+      here.history = [];
+      drawHistory(here);
+      return toCard(here, { method: "ui/notifications/tool-result", params: resultOf(answer) });
+    }
+    if (!answer?.ok) return;
+    const moved = answer.view && answer.view.step !== here.step;
+    took(here, answer);
+    if (moved) toCard(here, { method: "ui/notifications/tool-result", params: resultOf(answer) });
+  }
+
+  /* ---------- Drawing ---------- */
+
+  function make(tag, { class: name, text, ...rest } = {}, ...children) {
+    const element = document.createElement(tag);
+    if (name) element.className = name;
+    if (text !== undefined) element.textContent = text;
+    for (const [key, value] of Object.entries(rest)) if (value !== undefined && value !== false) element.setAttribute(key, value === true ? "" : value);
+    element.append(...children.filter(Boolean));
+    return element;
+  }
+  const when = (time) => new Date(time).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const top = () => make("p", { class: "over" }, make("a", { href: "#", text: "Flows" }));
+
+  // A person's runs, in the order they matter to them. See `partOf` in engine.js.
+  const GROUPS = [
+    ["for_you", "Waiting for you"],
+    ["started", "Started by you"],
+    ["acted", "You acted on"],
+    ["watching", "Watching"],
+    ["finished", "Finished"],
+  ];
+  const rowOf = (run) => make("li", {}, make("a", { href: `#run/${encodeURIComponent(run.id)}` }, make("span", { class: "name", text: `${run.flow}: ${run.title}` }), make("span", { class: `status ${run.status}`, text: STATUS[run.status] ?? run.status }), make("span", { class: "note", text: `Started ${when(run.started_at)} by ${run.started_by}${run.group !== "for_you" && run.waits_for?.length ? `. Waits for ${run.waits_for.join(" or ")}` : ""}` })));
+
+  function drawList() {
+    const { runs, flows, more, problem, you } = list;
+    root.replaceChildren(
+      ...[
+        make("p", { class: "over", text: "Flows" }),
+        make("h1", { text: "Runs" }),
+        problem && make("p", { class: "alert", role: "alert", text: problem }),
+        flows?.length && make("h2", { text: "Start a flow" }),
+        flows?.length && make("ul", { class: "rows" }, ...flows.map(({ flow, title, description }) => make("li", {}, make("a", { href: `#new/${encodeURIComponent(flow)}` }, make("span", { class: "name", text: title }), make("span", { class: "note", text: description }))))),
+        !runs && !problem && make("h2", { text: "Your runs" }),
+        !runs && !problem && make("p", { class: "note", text: "Opening the list" }),
+        runs && !runs.length && make("h2", { text: "Your runs" }),
+        runs && !runs.length && make("p", { class: "note", text: "You have no runs yet." }),
+        ...GROUPS.flatMap(([group, heading]) => {
+          const these = (runs ?? []).filter((run) => run.group === group);
+          return these.length ? [make("h2", { text: heading }), make("ul", { class: "rows" }, ...these.map(rowOf))] : [];
+        }),
+        more > 0 && make("p", { class: "note", text: `${more} older ${more === 1 ? "run isn't" : "runs aren't"} shown.` }),
+        you && make("p", { class: "note" }, `You're signed in as ${you}. `, make("a", { href: "#sign-out", text: "Sign out" })),
+      ].filter(Boolean),
+    );
+  }
+
+  async function loadList() {
+    const before = JSON.stringify(list);
+    try {
+      const [runs, flows] = await Promise.all([api("/runs"), list.flows ? { ok: true, flows: list.flows } : api("/flows")]);
+      list = runs.ok && flows.ok ? { runs: runs.runs, more: runs.more, flows: flows.flows, problem: "", you: flows.you ?? list.you } : { ...list, problem: runs.message ?? flows.message ?? "Something went wrong." };
+    } catch {
+      list = { ...list, problem: "The server didn't answer." };
+    }
+    // Drawing it again would take the place of whoever is going through it with the keyboard.
+    if (!open && JSON.stringify(list) !== before) drawList();
+  }
+
+  function drawHistory(here) {
+    const steps = (here.history ?? []).map(({ at, text, input, output, model, cost, ms }) => {
+      const more = Object.entries({ input, output, model, cost, ms }).filter(([, value]) => value !== null && value !== undefined && (typeof value !== "object" || Object.keys(value).length));
+      const detail = more.length && make("details", {}, make("summary", { text: "Details" }), make("pre", { text: more.map(([name, value]) => `${name}: ${typeof value === "object" ? JSON.stringify(value, null, 2) : value}`).join("\n") }));
+      return make("li", {}, make("span", { class: "note", text: when(at) }), make("p", { class: "value", text }), detail);
+    });
+    here.steps.replaceChildren(...steps);
+    here.heading.hidden = !steps.length;
+  }
+
+  // Opens what the address names: #run/<run>, #new/<flow>, or the list.
+  async function route() {
+    if (location.hash === "#sign-out") {
+      await fetch(`${base}/sign-out`, { method: "POST" }).catch(() => {});
+      return location.replace(base);
+    }
+    const [, kind, name] = /^#(run|new)\/(.+)$/.exec(location.hash) ?? [];
+    let named = null;
+    try {
+      named = kind ? decodeURIComponent(name) : null;
+    } catch {
+      // Not an address this page made.
+    }
+    if (!named) {
+      open = null;
+      drawList();
+      return loadList();
+    }
+    // A run that couldn't be opened is tried again.
+    if (kind === "run" && open?.run === named && open.frame) return;
+    const here = (open = { run: kind === "run" ? named : null, start: kind === "new" ? named : null, busy: 0, frame: null, first: null, step: null, history: null, heading: make("h2", { text: "History", hidden: true }), steps: make("ol", { class: "history" }), lost: make("p", { class: "alert", role: "alert", hidden: true }, "The answer didn't come back, so it may have started. Look at ", make("a", { href: "#", text: "the list of runs" }), " before you start it again.") });
+    const place = make("div", {}, make("p", { class: "note", text: "Opening" }));
+    root.replaceChildren(top(), place, here.lost, here.heading, here.steps);
+
+    let problem = "";
+    try {
+      if (here.start) {
+        if (!list.flows) await loadList();
+        const flow = list.flows?.find(({ flow: one }) => one === here.start);
+        if (flow) here.first = formOf(flow);
+        else problem = list.problem || "There's no such flow.";
+      } else {
+        const answer = await api(`/runs/${encodeURIComponent(here.run)}`);
+        if (here !== open) return;
+        took(here, answer);
+        if (answer.ok && answer.view) here.first = resultOf(answer);
+        else problem = answer.message ?? "Something went wrong.";
+      }
+    } catch {
+      problem = "The server didn't answer.";
+    }
+    try {
+      if (!problem) card ??= await (await fetch(`${base}/card`)).text();
+    } catch {
+      problem = "The server didn't answer.";
+    }
+    if (here !== open) return;
+    if (problem) return place.replaceChildren(make("p", { class: "alert", role: "alert", text: problem }));
+    // The frame may run the card's script and nothing else, and it can't reach into this page.
+    here.frame = make("iframe", { class: "card", title: "The card of this run", sandbox: "allow-scripts", srcdoc: card });
+    place.replaceChildren(here.frame);
+  }
+
+  window.addEventListener("hashchange", route);
+  setInterval(() => look().catch(() => {}), 5000);
+  route();
+})();

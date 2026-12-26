@@ -1,0 +1,613 @@
+// Runs flows. The map decides where a run can go, code rules decide which way it goes, and
+// a person decides at a card. Every move is checked here, whatever a client shows.
+//
+// A tool is never repeated by itself. When one fails, or the program stops while one runs, the
+// run goes to needs_person, because only a person can find out whether the work was done.
+//
+// Each card has a code for one person and one step. A press that leads to something that can't
+// be undone needs it. The code goes to the card alone, so a model that passes on an answer as
+// text can't make such a press.
+
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createCandidates } from "./candidates.js";
+import { newestOf } from "./manifest.js";
+import { duration, handedSteps, isFinal, markOf } from "./map.js";
+import { askModel } from "./model.js";
+import { Refusal } from "./refusal.js";
+import { cleaned, valueProblems } from "./shape.js";
+
+const TOOL_LIMIT = 60_000;
+const MOST_VISITS = 20;
+// How much may happen without a person in an environment. Whoever installs picks one.
+export const LEVELS = ["ask", "hand_over"];
+export const limitOf = (tool) => (tool.time_limit ? duration(tool.time_limit) : TOOL_LIMIT);
+
+// Anything can be thrown, also nothing at all.
+const reasonOf = (error) => error?.message || (error == null ? "it gave no reason." : String(error));
+
+// `environment` is { name, connections, longest_wait, ollama, level }. `longest_wait`, such as
+// "10s", makes every wait short, for the sandbox. `ollama` is the address of the models on this
+// computer. `level` says how much may happen without a person here: "ask", the default, asks at
+// every step that waits, and "hand_over" lets a person hand a run over (see handOver). The flow
+// file never changes between environments.
+//
+// `ask` puts one question to a model. Only a test or the sandbox gives another one.
+export function createEngine({ store, environment, flows, now = Date.now, mostVisits = MOST_VISITS, ask = askModel }) {
+  // Or sandbox runs could be carried out for real.
+  if (store.environment !== environment.name) throw new Refusal(409, "wrong_environment", `The database belongs to the ${store.environment} environment, not ${environment.name}.`);
+  const known = new Map();
+  for (const definition of flows) {
+    const { flow, version } = definition.manifest;
+    if (known.has(`${flow}@${version}`)) throw new Refusal(422, "version_twice", `${flow} ${version} is there twice.`);
+    for (const [name, tool] of Object.entries(definition.tools)) {
+      for (const connection of tool.connections ?? []) if (!environment.connections?.[connection]) throw new Refusal(422, "no_connection", `${name} needs the connection ${connection}, which ${environment.name} doesn't have.`);
+    }
+    known.set(`${flow}@${version}`, definition);
+  }
+  // Which flow each event starts. One event starts one run, so only one flow can want it.
+  const wanted = new Map();
+  const eventKey = (connection, type) => JSON.stringify([connection, type]);
+  for (const definition of newestOf(flows).values()) {
+    const { flow, starts_on: on } = definition.manifest;
+    if (!on) continue;
+    if (typeof environment.connections?.[on.connection]?.readEvent !== "function") throw new Refusal(422, "no_connection", `${flow} starts on an event from ${on.connection}, which ${environment.name} can't get events from.`);
+    const key = eventKey(on.connection, on.event);
+    if (wanted.has(key)) throw new Refusal(422, "event_twice", `Two flows start on ${on.event} from ${on.connection}.`);
+    wanted.set(key, definition);
+  }
+  const level = environment.level ?? "ask";
+  if (!LEVELS.includes(level)) throw new Refusal(422, "bad_environment", `level must be one of: ${LEVELS.join(", ")}.`);
+  // How a handover is proven and carried is not settled yet, so for now only a test environment has it.
+  if (level !== "ask" && environment.name !== "sandbox") throw new Refusal(422, "bad_environment", `The level ${level} is only for the sandbox.`);
+  const longest = environment.longest_wait === undefined ? Infinity : duration(environment.longest_wait);
+  if (!longest) throw new Refusal(422, "bad_environment", "longest_wait must look like 10s.");
+
+  const definitionOf = (run) => {
+    const definition = known.get(`${run.flow}@${run.version}`);
+    if (!definition) throw new Refusal(409, "version_missing", `This run needs ${run.flow} ${run.version}, which isn't loaded.`);
+    return definition;
+  };
+  const candidates = createCandidates({ store, definitionOf, now });
+  const find = (id) => {
+    const run = store.run(id);
+    if (!run) throw new Refusal(404, "no_run", "There's no such run.");
+    return run;
+  };
+  const checkShape = (shape, value) => {
+    const problems = valueProblems(shape, value);
+    if (problems.length) throw Object.assign(new Refusal(422, "bad_data", problems.join(" ")), { problems });
+  };
+
+  // Keeps a new run in its first state, and gives its ID. Call it inside store.together.
+  function add({ manifest }, input, { who, name = null }) {
+    const run = { id: randomUUID(), flow: manifest.flow, version: manifest.version, state: manifest.start, step: 0, data: { input }, visits: {}, working: 0, started_by: who, started_at: now(), changed_at: now() };
+    store.add(run);
+    store.note(run.id, { kind: "start", who, name, input });
+    enter({ ...run, state: null }, manifest.start, { who });
+    return run.id;
+  }
+
+  // What a tool or a card is given: only the fields it names, from the places the file says.
+  function taken(data, takes = {}) {
+    const given = {};
+    for (const [field, paths] of Object.entries(takes)) {
+      for (const path of [paths].flat()) {
+        const [head, name] = path.split(".");
+        if (data[head]?.[name] === undefined) continue;
+        given[field] = data[head][name];
+        break;
+      }
+    }
+    return given;
+  }
+
+  // Puts a run in a state. Call it inside store.together.
+  function enter(run, to, { who, name = null, fields = {}, fresh = false }) {
+    const { states } = definitionOf(run).manifest;
+    const visits = fresh ? {} : { ...run.visits };
+    const state = states[to];
+    visits[to] = (visits[to] ?? 0) + 1;
+    if (state && visits[to] > mostVisits) return stop(run, { at: to, again: "enter", problem: `The run entered ${to} more than ${mostVisits} times.`, fields });
+    // "Nobody was there" is about the last choice at a step. Back at that step, it is over.
+    const data = fields.data ?? run.data;
+    if (data?.[to]?.without_person !== undefined) {
+      const { without_person: _over, ...rest } = data[to];
+      fields = { ...fields, data: { ...data, [to]: rest } };
+    }
+    store.change(run.id, run.step, {
+      state: to,
+      step: run.step + 1,
+      visits,
+      working: 0,
+      wait_until: state?.type === "wait" ? now() + Math.min(duration(state.time_limit), longest) : null,
+      stuck_at: null,
+      stuck_again: null,
+      problem: null,
+      ended_at: !state || state.type === "end" ? now() : null,
+      ...fields,
+    });
+    store.note(run.id, { kind: "move", who, from_state: run.state, to_state: to, name });
+  }
+
+  // Hands a run to a person. `again` says what trying again means: enter the state once more,
+  // or only look for a way on. See againAfter.
+  function stop(run, { at = run.state, again, problem, who = "system", name = null, fields = {} }) {
+    store.change(run.id, run.step, { state: "needs_person", step: run.step + 1, working: 0, wait_until: null, stuck_at: at, stuck_again: again, problem, ...fields });
+    store.note(run.id, { kind: "problem", who, from_state: run.state, to_state: "needs_person", name, problem });
+  }
+
+  // When a state did its work but nothing led on, trying again shows its card again, or asks a
+  // read-only tool again, because the answer may have changed. A tool that changes something
+  // has done that already, so it isn't repeated.
+  function againAfter(run) {
+    const { manifest, tools } = definitionOf(run);
+    const state = manifest.states[run.state];
+    return state.type === "work" && !tools[state.tool].labels.readOnlyHint ? "follow" : "enter";
+  }
+
+  // Follows the first of these lines whose rule says yes.
+  function follow(run, lines, data, { who, fields = {} }) {
+    const { rules } = definitionOf(run);
+    let line;
+    try {
+      line = lines.find(({ rule }) => rule === undefined || rules[rule](structuredClone(data)) === true);
+    } catch (error) {
+      return stop(run, { again: againAfter(run), problem: `A rule failed after ${run.state}: ${reasonOf(error)}`, fields });
+    }
+    if (!line) return stop(run, { again: againAfter(run), problem: `No line fits after ${run.state}.`, fields });
+    if (line.to === "needs_person") return stop(run, { again: againAfter(run), problem: `The flow asks for a person after ${run.state}.`, who, name: line.action ?? line.rule, fields });
+    enter(run, line.to, { who, name: line.action ?? line.rule, fields });
+  }
+  const systemLines = (run) => definitionOf(run).manifest.lines.filter(({ from, who }) => from === run.state && who === "system");
+
+  // Does the work of each work state, until the run waits, ends or needs a person.
+  async function work(id) {
+    for (;;) {
+      const run = find(id);
+      const definition = definitionOf(run);
+      const state = definition.manifest.states[run.state];
+      if (state?.type === "wait" && choose(run, definition, state)) continue;
+      if (state?.type !== "work" || run.working) return run;
+
+      const tool = definition.tools[state.tool];
+      const input = taken(run.data, state.takes);
+      const problems = valueProblems(tool.input, input);
+      if (problems.length) {
+        store.together(() => stop(run, { again: "enter", problem: `${state.tool} couldn't start: ${problems.join(" ")}` }));
+        continue;
+      }
+
+      // Kept before the tool starts, so a run that was cut off can be found. See recover.
+      store.change(id, run.step, { working: 1 });
+      const began = now();
+      let output = null;
+      let cost = null;
+      let problem = null;
+      try {
+        ({ output, cost } = await callTool(tool, input));
+        const wrong = valueProblems(tool.output, output);
+        if (wrong.length) problem = `${state.tool} gave something unexpected: ${wrong.join(" ")}`;
+      } catch (error) {
+        problem = `${state.tool} failed: ${reasonOf(error)}`;
+      }
+      if (problem && tool.labels.destructiveHint) problem += " It may have done its work, so check before you try again.";
+
+      store.together(() => {
+        store.note(id, { kind: "tool", who: "system", from_state: run.state, name: state.tool, input, output: problem ? null : output, problem, model: tool.deterministic ? null : tool.model, cost, ms: now() - began });
+        if (problem) return stop(run, { again: "enter", problem });
+        const data = { ...run.data, [run.state]: output };
+        follow(run, systemLines(run), data, { who: "system", fields: { data } });
+      });
+    }
+  }
+
+  // The runs a person may hand over: the level allows it, the flow marks steps for it, the run is
+  // open and still theirs to wait for, and they hold the role of every choice they give away.
+  const marked = (definition) => handedSteps(definition);
+  // The roles whose marked choices were given away on this run, or null when it wasn't handed over.
+  // What is final goes by this whatever the level is now: the level may change back, and a press
+  // made without a proof in between must not be the last one before something that can't be undone.
+  const givenOf = (run) => (run.handed_by !== null ? (run.handed_roles ?? []) : null);
+  // The same, but only while the level lets the run make those choices by itself.
+  const handedOf = (run) => (level === "hand_over" ? givenOf(run) : null);
+  function mayHandOver(run, user) {
+    if (level !== "hand_over" || run.ended_at !== null || run.working || run.handed_by !== null || run.state === "needs_person") return false;
+    const definition = definitionOf(run);
+    const steps = marked(definition);
+    return steps.length > 0 && steps.every(({ state, action }) => definition.manifest.lines.some((line) => line.from === state && line.action === action && can(user, line.who)));
+  }
+
+  // Makes the marked choice at a step of a run that was handed over. Says whether the run moved.
+  // A rule still has the last word: when it says no, or fails, the step waits for a person.
+  function choose(run, definition, state) {
+    const roles = handedOf(run);
+    const mark = markOf(state);
+    if (roles === null || !mark || run.wait_until <= now()) return false;
+    const { action, when } = mark;
+    // Only the lines of the roles that were given away, so nothing more happens than the person
+    // who handed over could have done themselves.
+    const lines = definition.manifest.lines.filter((line) => line.from === run.state && line.action === action && roles.includes(line.who));
+    // The step's data says that nobody was there, so a rule after it can be more careful.
+    const changed = { ...run.data, [run.state]: { ...run.data[run.state], action, without_person: true } };
+    let allowed = false;
+    try {
+      // The mark's own rule is asked first, and only here: a person's press doesn't go by it.
+      allowed = (when === undefined || definition.rules[when](structuredClone(changed)) === true) && lines.some(({ rule }) => rule === undefined || definition.rules[rule](structuredClone(changed)) === true);
+    } catch {
+      return false;
+    }
+    if (!allowed) return false;
+    store.together(() => {
+      store.note(run.id, { kind: "action", who: "system", from_state: run.state, name: action, input: { handed_over_by: run.handed_by } });
+      follow(run, lines, changed, { who: "system", fields: { data: changed } });
+    });
+    return true;
+  }
+
+  async function callTool(tool, input) {
+    const limit = limitOf(tool);
+    const stopped = new AbortController();
+    const connections = Object.fromEntries((tool.connections ?? []).map((name) => [name, environment.connections[name]]));
+    let timer;
+    const late = new Promise((_, fail) => {
+      timer = setTimeout(() => {
+        stopped.abort();
+        fail(new Error(`it took longer than ${limit / 1000} seconds.`));
+      }, limit);
+    });
+    try {
+      const given = { input: structuredClone(input), signal: stopped.signal };
+      const work = async () => (tool.deterministic ? { output: await tool.run({ ...given, connections }) } : ask({ ...given, tool, address: environment.ollama }));
+      const { output, cost = null } = await Promise.race([work(), late]);
+      return { output: output === undefined ? output : JSON.parse(JSON.stringify(output)), cost };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const codeOf = (run, user) => createHmac("sha256", store.cardKey).update(JSON.stringify([run.id, run.step, user.id])).digest("base64url");
+  // How this press came in. Throws when it has to come from a card and didn't.
+  function pressedBy(run, user, code, final) {
+    const real = Buffer.from(codeOf(run, user));
+    const given = Buffer.from(String(code ?? ""));
+    const isCard = given.length === real.length && timingSafeEqual(given, real);
+    if (final && !isCard) throw new Refusal(403, "needs_card", "This can't be undone, so it needs a press on the card itself.");
+    return isCard ? "card" : "text";
+  }
+
+  const can = (user, role) => user.roles.includes(role);
+  const mayHelp = (run, user) => can(user, definitionOf(run).manifest.owner);
+
+  // The roles a run waits for now. None while a tool works, and none once it has ended.
+  function waitsFor(run) {
+    if (run.ended_at !== null) return [];
+    const { manifest } = definitionOf(run);
+    if (run.state === "needs_person") return [manifest.owner];
+    if (manifest.states[run.state]?.type !== "wait") return [];
+    return [...new Set(manifest.lines.filter((line) => line.from === run.state && line.action !== undefined).map(({ who }) => who))];
+  }
+
+  // A press on a run by someone with no part in it is refused before anything else is looked at,
+  // so that the refusal says nothing of where the run is.
+  function mayTouch(run, user) {
+    if (partOf(run, user) === null) throw new Refusal(403, "not_allowed", "You can't do this here.");
+  }
+
+  // What a person has to do with a run: "for_you" when it waits for one of their roles,
+  // "started" and "finished" for the runs they started, "acted" for a run they made a choice on,
+  // and null when they have no part in it. The flow's owner role is "watching" the rest of its
+  // runs: they can cancel any of them, and a run that an event started would otherwise be seen by
+  // nobody until it's stuck.
+  function partOf(run, user) {
+    let roles = [];
+    let owns = false;
+    try {
+      roles = waitsFor(run);
+      owns = mayHelp(run, user);
+    } catch (error) {
+      if (!(error instanceof Refusal)) throw error;
+      // Its version isn't loaded. The owner of the flow's loaded version still watches it.
+      owns = [...known.values()].some(({ manifest }) => manifest.flow === run.flow && can(user, manifest.owner));
+    }
+    if (roles.some((role) => can(user, role))) return "for_you";
+    if (run.started_by === user.id) return run.ended_at === null ? "started" : "finished";
+    if (store.acted(run.id, user.id)) return "acted";
+    return owns ? "watching" : null;
+  }
+
+  return {
+    async start({ flow, version, input, user }) {
+      const definition = known.get(`${flow}@${version}`);
+      if (!definition) throw new Refusal(404, "no_flow", "There's no such flow.");
+      const { manifest } = definition;
+      if (!manifest.starts?.some((role) => can(user, role))) throw new Refusal(403, "not_allowed", "You can't start this flow.");
+      const clean = cleaned(input);
+      checkShape(manifest.input, clean);
+      return work(store.together(() => add(definition, clean, { who: user.id })));
+    },
+
+    // An outside system says that something happened. `headers` have small letters, and `body` is
+    // the bytes as they came in, because that's what the sender signed. Gives the ID of the run
+    // it started, or null. The run is kept but hasn't done anything yet: call goOn for that,
+    // after the sender has its answer.
+    async receive({ connection, headers, body }) {
+      const from = Object.hasOwn(environment.connections ?? {}, connection) ? environment.connections[connection] : null;
+      if (typeof from?.readEvent !== "function") throw new Refusal(404, "no_connection", "There's no such connection.");
+      let event;
+      try {
+        event = await from.readEvent({ headers, body });
+      } catch (error) {
+        throw new Refusal(400, "bad_event", `An event from ${connection} was refused: ${reasonOf(error)}`);
+      }
+      if (!event) throw new Refusal(400, "bad_event", `An event from ${connection} was refused: its signature is wrong or too old.`);
+      const { id, type, data } = event;
+      // Without an ID, the same event could start two runs.
+      if (typeof id !== "string" || !id) throw new Refusal(422, "bad_event", `An event from ${connection} has no ID.`);
+      const definition = wanted.get(eventKey(connection, type));
+      if (!definition) return null;
+      // Only the fields the flow asks for, so nothing else about a person is kept.
+      const { input } = definition.manifest;
+      const clean = cleaned(Object.fromEntries(Object.keys(input).filter((field) => data?.[field] !== undefined).map((field) => [field, data[field]])));
+      checkShape(input, clean);
+      // Nobody is behind it, so it runs under a name that has no role and can't press anything.
+      const who = `event:${connection}`;
+      // The event and its run are kept together, so a crash can't lose it or start it twice.
+      return store.together(() => {
+        if (store.hasEvent(connection, id)) return null;
+        const run = add(definition, clean, { who, name: type });
+        store.addEvent(connection, id, run);
+        return run;
+      });
+    },
+    // Does the work of a run that receive started.
+    goOn: work,
+
+    // A person presses a button. `step` is the one the card was made for.
+    async act({ run: id, step, action, data = {}, code, user }) {
+      const run = find(id);
+      mayTouch(run, user);
+      const { manifest, cards, rules } = definitionOf(run);
+      const state = manifest.states[run.state];
+      if (run.step !== step || state?.type !== "wait" || !state.card) throw new Refusal(409, "outdated_card", "This card is from an earlier step. Open the run again.");
+      // The clock only looks now and then, so a card can be late before it has noticed.
+      if (run.wait_until <= now()) throw new Refusal(409, "too_late", "The time for this card has passed.");
+      const shape = Object.hasOwn(cards[state.card].actions, action) ? cards[state.card].actions[action] : null;
+      if (!shape) throw new Refusal(422, "no_action", "This card has no such action.");
+      const lines = manifest.lines.filter((line) => line.from === run.state && line.action === action && can(user, line.who));
+      if (!lines.length) throw new Refusal(403, "not_allowed", "You can't do this here.");
+      const clean = cleaned(data);
+      checkShape(shape, clean);
+      // What a person gave on this card before still counts until they change it, so the card
+      // and the next tool always read the same values.
+      // A person is here now, whatever an earlier visit to this step was.
+      const { without_person: _before, ...kept } = run.data[run.state] ?? {};
+      const changed = { ...run.data, [run.state]: { ...kept, ...clean, action } };
+      const allowed = lines.some(({ rule }) => {
+        if (rule === undefined) return true;
+        try {
+          return rules[rule](structuredClone(changed)) === true;
+        } catch (error) {
+          // The reason is for whoever keeps the flow, not for the person at the card.
+          store.note(id, { kind: "problem", who: user.id, from_state: run.state, name: rule, problem: `The rule ${rule} failed on ${action}: ${reasonOf(error)}` });
+          throw new Refusal(500, "rule_failed", "Something in this flow failed, so nothing was changed.");
+        }
+      });
+      if (!allowed) throw new Refusal(409, "not_now", "This can't be done now.");
+      const via = pressedBy(run, user, code, isFinal(definitionOf(run), lines.map(({ to }) => to), givenOf(run)));
+      store.together(() => {
+        store.note(id, { kind: "action", who: user.id, from_state: run.state, name: action, input: clean, via });
+        candidates.save(run, taken(run.data, state.takes), clean, user);
+        follow(run, lines, changed, { who: user.id, fields: { data: changed } });
+      });
+      return work(id);
+    },
+
+    // The owner sends a stuck run on its way again.
+    async tryAgain({ run: id, step, code, user }) {
+      const run = find(id);
+      mayTouch(run, user);
+      if (run.state !== "needs_person" || run.step !== step) throw new Refusal(409, "outdated_card", "This run isn't waiting for help any more.");
+      if (!mayHelp(run, user)) throw new Refusal(403, "not_allowed", "You can't help this run.");
+      const via = pressedBy(run, user, code, isFinal(definitionOf(run), [run.stuck_at], givenOf(run)));
+      store.together(() => {
+        store.note(id, { kind: "action", who: user.id, from_state: run.state, name: "try_again", via });
+        if (run.stuck_again === "enter") return enter(run, run.stuck_at, { who: user.id, name: "try_again", fresh: true });
+        const from = { ...run, state: run.stuck_at };
+        follow(from, systemLines(from), run.data, { who: user.id });
+      });
+      return work(id);
+    },
+
+    // A person lets a run go on without them, at the steps its flow marks for that. It is one
+    // choice for one run, it can't be undone, and it needs a press on the card itself.
+    async handOver({ run: id, step, code, user }) {
+      const run = find(id);
+      mayTouch(run, user);
+      if (run.step !== step) throw new Refusal(409, "outdated_card", "This card is from an earlier step. Open the run again.");
+      if (!mayHandOver(run, user)) throw new Refusal(403, "not_allowed", "You can't hand this run over.");
+      const via = pressedBy(run, user, code, true);
+      const definition = definitionOf(run);
+      const steps = marked(definition);
+      // The roles this person holds on the marked choices, as they are now. Their other roles have
+      // nothing to do with this run, and what they may do later doesn't change the handover.
+      const roles = [...new Set(steps.flatMap(({ state, action }) => definition.manifest.lines.filter((line) => line.from === state && line.action === action && can(user, line.who)).map(({ who }) => who)))];
+      store.together(() => {
+        store.change(id, run.step, { step: run.step + 1, handed_by: user.id, handed_roles: roles });
+        store.note(id, { kind: "action", who: user.id, from_state: run.state, name: "hand_over", input: { steps, roles }, via });
+      });
+      return work(id);
+    },
+
+    async cancel({ run: id, step, user }) {
+      const run = find(id);
+      mayTouch(run, user);
+      if (run.ended_at !== null || run.working || run.step !== step) throw new Refusal(409, "outdated_card", "This run can't be cancelled now.");
+      if (!mayHelp(run, user) && run.started_by !== user.id) throw new Refusal(403, "not_allowed", "You can't cancel this run.");
+      store.together(() => enter(run, "cancelled", { who: user.id, name: "cancel" }));
+      return find(id);
+    },
+
+    // Moves each run whose time is up. Gives the IDs it couldn't move, and goes on with the rest.
+    async tick() {
+      const failed = [];
+      for (const id of store.overdue(now())) {
+        try {
+          const run = find(id);
+          // It may have moved on while this loop was busy with the runs before it.
+          if (run.working || run.wait_until === null || run.wait_until > now()) continue;
+          const { on_timeout: to = "needs_person" } = definitionOf(run).manifest.states[run.state];
+          store.together(() => {
+            if (to === "needs_person") return stop(run, { again: "enter", problem: `Nobody acted on ${run.state} in time.` });
+            enter(run, to, { who: "system", name: "on_timeout" });
+          });
+          await work(id);
+        } catch {
+          failed.push(id);
+        }
+      }
+      return failed;
+    },
+
+    // Call once, when the program starts and before anything else. A tool that was running when
+    // the program stopped may or may not have done its work, so a person has to look. Gives
+    // the IDs of runs it couldn't continue, such as one whose version isn't loaded.
+    async recover() {
+      const failed = [];
+      for (const id of store.working()) {
+        const run = find(id);
+        store.together(() => stop(run, { again: "enter", problem: `The program stopped during ${run.state}. Its work may be done, so check before you try again.` }));
+      }
+      // Cut off between two states: the next tool never started, so it's safe to go on.
+      for (const { id, state, ended_at: ended } of store.runs()) {
+        if (ended || state === "needs_person") continue;
+        await work(id).catch(() => failed.push(id));
+      }
+      return failed;
+    },
+
+    run: find,
+    runs: () => store.runs(),
+    // The runs a person has a part in, each with its `group`: first the ones that wait for them,
+    // then the rest, and newest first in both. See `partOf`.
+    runsOf(user, { group } = {}) {
+      const theirs = store
+        .runs()
+        .map((run) => ({ run, group: partOf(run, user) }))
+        .filter((one) => one.group !== null && (group === undefined || one.group === group));
+      // What waits for them comes first, so a long list never cuts it off.
+      return [...theirs.filter((one) => one.group === "for_you"), ...theirs.filter((one) => one.group !== "for_you")];
+    },
+    history: (id) => store.history(find(id).id),
+    flows: () => [...known.values()],
+    // Examples from real runs: list(user), confirm(id, user) and drop(id, user).
+    candidates: { list: candidates.list, confirm: candidates.confirm, drop: candidates.drop },
+
+    // Refuses someone with no part in a run. See `mayTouch`.
+    mayTouch: (id, user) => mayTouch(find(id), user),
+
+    // Whether the card a run waits at has this action itself.
+    hasAction(id, action) {
+      const run = find(id);
+      const { manifest, cards } = definitionOf(run);
+      const state = manifest.states[run.state];
+      return state?.type === "wait" && Boolean(state.card) && Object.hasOwn(cards[state.card].actions, action);
+    },
+
+    // What this person sees of a run now: `view`, and the `code` its final buttons need. The
+    // code must only go to the card, never to a model.
+    //
+    // Someone with no part in a run is told there's no such run. While a run is open, someone
+    // it doesn't wait for sees that it waits and for which roles, and nothing from the step.
+    // How it ended is shown to the person who started it and to anyone who made a choice on it,
+    // and `full` says which of the two views this is. `detailed` says whether this person may
+    // also read what went in and out of every step: someone who made a choice on a run they
+    // didn't start may not, since most of those steps were never theirs.
+    show(id, user) {
+      const run = find(id);
+      const group = partOf(run, user);
+      if (group === null) throw new Refusal(404, "no_run", "There's no such run.");
+      const full = group === "for_you" || (run.ended_at !== null && group !== "watching");
+      const definition = definitionOf(run);
+      const { manifest, cards, rules } = definition;
+      const state = manifest.states[run.state];
+      const card = state?.card ? cards[state.card] : null;
+      const data = card ? taken(run.data, state.takes) : {};
+      const words = (name) => card?.labels?.[name] ?? name[0].toUpperCase() + name.slice(1).replaceAll("_", " ");
+      const fields = (shape) => Object.entries(shape).map(([name, type]) => ({ name, label: words(name), type }));
+      const actions = [];
+
+      if (run.state === "needs_person" && mayHelp(run, user)) actions.push({ name: "try_again", label: "Try again", fields: [], final: isFinal(definition, [run.stuck_at], givenOf(run)), blocked: false });
+      if (state?.type === "wait" && card && run.wait_until > now()) {
+        for (const [name, shape] of Object.entries(card.actions)) {
+          const lines = manifest.lines.filter((line) => line.from === run.state && line.action === name && can(user, line.who));
+          if (!lines.length) continue;
+          // Only a button that sends nothing can be judged before it's pressed.
+          const after = { ...run.data, [run.state]: { ...run.data[run.state], action: name } };
+          const fits = ({ rule }) => {
+            try {
+              return rule === undefined || rules[rule](structuredClone(after)) === true;
+            } catch {
+              return false;
+            }
+          };
+          actions.push({ name, label: words(name), fields: fields(shape), final: isFinal(definition, lines.map(({ to }) => to), givenOf(run)), blocked: !Object.keys(shape).length && !lines.some(fits) });
+        }
+      }
+      if (mayHandOver(run, user) && !actions.some(({ name }) => name === "hand_over")) actions.push({ name: "hand_over", label: "Let it run without me", fields: [], final: true, blocked: false });
+      const canCancel = run.ended_at === null && !run.working && (mayHelp(run, user) || run.started_by === user.id);
+      if (canCancel && !actions.some(({ name }) => name === "cancel")) actions.push({ name: "cancel", label: "Cancel", fields: [], final: false, blocked: false });
+
+      const roles = waitsFor(run);
+      const title = { needs_person: "Needs a person", cancelled: "Cancelled" }[run.state] ?? state.title;
+      const status = run.ended_at !== null ? "ended" : run.state === "needs_person" ? "needs_person" : state.type === "work" ? "working" : "waiting";
+      return {
+        view: {
+          run: id,
+          step: run.step,
+          flow: manifest.title,
+          state: run.state,
+          title,
+          status,
+          group,
+          waits_for: roles,
+          handed_over: handedOf(run) !== null,
+          fields: card && full ? fields(card.shows).filter(({ name }) => data[name] !== undefined).map((field) => ({ ...field, value: data[field.name] })) : [],
+          problem: full ? run.problem : null,
+          actions,
+          text: full ? (card ? card.text(data) : (run.problem ?? title)) : roles.length ? `Waits for ${roles.join(" or ")}.` : title,
+        },
+        code: codeOf(run, user),
+        full,
+        detailed: group === "for_you" || (run.ended_at !== null && group === "finished"),
+      };
+    },
+  };
+}
+
+// A press on a card, whichever kind, for both doors. "Try again" and "cancel" exist outside the
+// map, so every run has them. A card's own "cancel" comes first.
+export async function press(engine, { run, step, action, data, code, user }) {
+  engine.mayTouch(run, user);
+  if (engine.run(run).state === "needs_person" && action === "try_again") return engine.tryAgain({ run, step, code, user });
+  if (action === "cancel" && !engine.hasAction(run, "cancel")) return engine.cancel({ run, step, user });
+  if (action === "hand_over" && !engine.hasAction(run, "hand_over")) return engine.handOver({ run, step, code, user });
+  return engine.act({ run, step, action, data, code, user });
+}
+
+// Looks for runs whose time is up, now and then. Gives a function that stops it.
+export function startClock(engine, { every = 30_000, onProblem = () => {} } = {}) {
+  let busy = false;
+  const timer = setInterval(async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const failed = await engine.tick();
+      if (failed.length) onProblem(failed);
+    } catch (error) {
+      onProblem(error);
+    } finally {
+      busy = false;
+    }
+  }, every);
+  return () => clearInterval(timer);
+}

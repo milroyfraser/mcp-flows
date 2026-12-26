@@ -1,0 +1,34 @@
+{
+  "format": "0.1",
+  "flow": "test.refund",
+  "version": "1.0.0",
+  "title": "Refund",
+  "description": "A small flow for the engine's tests.",
+  "input": { "order_id": "string", "amount": "money", "note": "text?" },
+  "starts": ["clerk"],
+  "owner": "operator",
+  "start": "look_up",
+  "states": {
+    "look_up": { "type": "work", "title": "Look up the order", "tool": "orders.find", "takes": { "order_id": "input.order_id" } },
+    "review": {
+      "type": "wait",
+      "title": "Approve the refund",
+      "card": "approval",
+      "takes": { "order_id": "input.order_id", "amount": ["review.amount", "input.amount"] },
+      "time_limit": "3d"
+    },
+    "cool_off": { "type": "wait", "title": "Wait a day", "time_limit": "1d", "on_timeout": "look_up" },
+    "pay_out": { "type": "work", "title": "Pay it back", "tool": "payments.refund", "takes": { "order_id": "input.order_id", "amount": ["review.amount", "input.amount"] } },
+    "done": { "type": "end", "title": "Refunded" },
+    "rejected": { "type": "end", "title": "Not refunded" }
+  },
+  "lines": [
+    { "from": "look_up", "to": "pay_out", "who": "system", "rule": "isSmall", "limit_exception": true },
+    { "from": "look_up", "to": "review", "who": "system", "rule": "isKnown" },
+    { "from": "review", "to": "pay_out", "who": "manager", "action": "approve" },
+    { "from": "review", "to": "rejected", "who": "manager", "action": "reject" },
+    { "from": "review", "to": "review", "who": "manager", "action": "change" },
+    { "from": "review", "to": "cool_off", "who": "manager", "action": "later" },
+    { "from": "pay_out", "to": "done", "who": "system", "rule": "always" }
+  ]
+}

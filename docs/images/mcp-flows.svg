@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img" aria-labelledby="t d">
+  <title id="t">Flows</title>
+  <desc id="d">A flow is a fixed map of states and lines, checked before it loads and tested with walks. A local model sorts the request, code finds the order, then the run waits for a person. An AI client, such as Claude, follows the run over MCP and shows the card. Only a press on the real card lets code pay the money back, which can't be undone, through a connection to the payments service.</desc>
+  <style>
+    :root {
+      --bg: #f8fafc; --panel: #ffffff; --node: #f1f5f9; --line: #cbd5e1;
+      --text: #0f172a; --muted: #475569;
+      --accent: #4338ca; --accent-soft: #e0e7ff; --on-accent: #ffffff;
+      --warn: #b45309; --ok: #15803d;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f172a; --panel: #1e293b; --node: #0f172a; --line: #475569;
+        --text: #f1f5f9; --muted: #a8b5c7;
+        --accent: #a5b4fc; --accent-soft: #312e81; --on-accent: #0f172a;
+        --warn: #fbbf24; --ok: #4ade80;
+      }
+    }
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--text); }
+    .h1 { font-size: 40px; font-weight: 700; }
+    .tag { font-size: 20px; fill: var(--muted); }
+    .b { font-size: 19px; font-weight: 600; }
+    .s { font-size: 17px; fill: var(--muted); }
+    .l { font-size: 17px; font-weight: 600; }
+    .note { font-size: 18px; fill: var(--muted); }
+    .mid { text-anchor: middle; }
+    .end { text-anchor: end; }
+    .acc { fill: var(--accent); }
+    .warn { fill: var(--warn); }
+    .ok { fill: var(--ok); }
+    .tick { fill: none; stroke: var(--ok); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+    .box { fill: var(--node); stroke: var(--line); stroke-width: 1.5; }
+    .out { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+    .dash { stroke-dasharray: 6 5; }
+    .flow { fill: none; stroke: var(--muted); stroke-width: 2; }
+    .link { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 5; }
+    .aflow { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+    .hm { fill: var(--muted); }
+    .ha { fill: var(--accent); }
+  </style>
+
+  <rect width="1200" height="630" fill="var(--bg)"/>
+
+  <!-- Header -->
+  <text class="h1" x="60" y="64">Flows</text>
+  <text class="tag" x="60" y="98">Flows an AI follows and a person approves. Tested like software, run on low-cost AI models.</text>
+
+  <!-- The flow -->
+  <rect class="out" x="40" y="136" width="1120" height="244" rx="18"/>
+  <text class="note" x="60" y="172">A flow is a fixed map of states and lines</text>
+
+  <path class="tick" d="M744 166l5 5 9-11"/>
+  <text class="l end ok" x="966" y="172">Checked before it loads</text>
+  <path class="tick" d="M984 166l5 5 9-11"/>
+  <text class="l end ok" x="1140" y="172">Test walks pass</text>
+
+  <rect class="box" x="60" y="196" width="176" height="76" rx="12"/>
+  <text class="b mid" x="148" y="229">Sort the request</text>
+  <text class="s mid" x="148" y="253">local model</text>
+
+  <rect class="box" x="262" y="196" width="166" height="76" rx="12"/>
+  <text class="b mid" x="345" y="229">Find the order</text>
+  <text class="s mid" x="345" y="253">code</text>
+
+  <rect x="452" y="196" width="166" height="76" rx="12" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="2.5"/>
+  <text class="b mid" x="535" y="229">Approve?</text>
+  <text class="s mid" x="535" y="253" style="fill:var(--text)">a person</text>
+
+  <rect class="box" x="768" y="196" width="166" height="76" rx="12"/>
+  <text class="b mid" x="851" y="229">Pay it back</text>
+  <text class="s mid" x="851" y="253">code</text>
+  <text class="l warn" x="768" y="296">can't be undone</text>
+
+  <rect class="box" x="964" y="208" width="176" height="52" rx="26"/>
+  <text class="b mid" x="1052" y="241">Refunded</text>
+
+  <rect class="box" x="768" y="314" width="132" height="48" rx="24"/>
+  <text class="mid" x="834" y="344" style="font-size:18px;font-weight:600">Not refunded</text>
+
+  <path class="flow" d="M238 234H250"/>
+  <path class="flow" d="M430 234H440"/>
+  <path class="flow" d="M620 234H754"/>
+  <path class="flow" d="M936 234H952"/>
+  <path class="flow" d="M620 258H632V338H754"/>
+  <text class="l mid" x="693" y="225">Approve</text>
+  <text class="l mid" x="693" y="329">Don't refund</text>
+
+  <!-- Who does the work -->
+  <path class="link" d="M150 274V410"/>
+  <path class="link" d="M346 274V410"/>
+  <path class="link" d="M916 274V410"/>
+
+  <rect class="out" x="60" y="420" width="180" height="80" rx="12"/>
+  <text class="b mid" x="150" y="454">Local model</text>
+  <text class="s mid" x="150" y="479">on your computer</text>
+
+  <rect class="out dash" x="256" y="420" width="180" height="80" rx="12"/>
+  <text class="b mid" x="346" y="454">Orders service</text>
+  <text class="s mid" x="346" y="479">behind a connection</text>
+
+  <rect class="out dash" x="816" y="420" width="200" height="80" rx="12"/>
+  <text class="b mid" x="916" y="454">Payments service</text>
+  <text class="s mid" x="916" y="479">behind a connection</text>
+
+  <!-- The AI client shows the card -->
+  <path class="aflow" d="M600 285V408"/>
+  <text class="b acc" x="616" y="407">MCP</text>
+  <text class="s end" x="584" y="407">follows the run</text>
+
+  <rect x="452" y="420" width="304" height="184" rx="14" fill="var(--panel)" stroke="var(--accent)" stroke-width="2.5"/>
+  <path d="M472 432h17a4 4 0 0 1 4 4v9a4 4 0 0 1-4 4h-8l-6 5v-5h-3a4 4 0 0 1-4-4v-9a4 4 0 0 1 4-4z" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/>
+  <text class="s" x="504" y="447">AI client, such as Claude</text>
+  <path d="M453 460H755" stroke="var(--line)" stroke-width="1.5"/>
+
+  <rect class="box" x="468" y="470" width="272" height="122" rx="10"/>
+  <text class="b" x="484" y="498" style="font-size:21px">Refund 12.50 EUR</text>
+  <text class="note" x="484" y="522" style="fill:var(--text)">for order A-1042?</text>
+  <rect x="484" y="536" width="100" height="40" rx="9" fill="var(--accent)"/>
+  <text class="mid" x="534" y="562" style="font-size:17px;font-weight:600;fill:var(--on-accent)">Approve</text>
+  <rect x="594" y="536" width="130" height="40" rx="9" fill="var(--panel)" stroke="var(--line)" stroke-width="1.5"/>
+  <text class="l mid" x="659" y="562">Don't refund</text>
+
+  <!-- Arrowheads -->
+  <path class="hm" d="M250 228.5L260 234L250 239.5z"/>
+  <path class="hm" d="M440 228.5L450 234L440 239.5z"/>
+  <path class="hm" d="M754 228.5L764 234L754 239.5z"/>
+  <path class="hm" d="M952 228.5L962 234L952 239.5z"/>
+  <path class="hm" d="M754 332.5L764 338L754 343.5z"/>
+  <path class="hm" d="M144.5 408L150 418L155.5 408z"/>
+  <path class="hm" d="M340.5 408L346 418L351.5 408z"/>
+  <path class="hm" d="M910.5 408L916 418L921.5 408z"/>
+  <path class="ha" d="M593.5 287L600 275L606.5 287z"/>
+  <path class="ha" d="M593.5 406L600 418L606.5 406z"/>
+
+  <!-- The promises -->
+  <text class="note" x="60" y="546">Nothing that can't be undone happens</text>
+  <text class="note" x="60" y="570">without a person right before it.</text>
+  <text class="note" x="60" y="604">No AI is awake while a run waits.</text>
+  <text class="note" x="790" y="546">Approve counts only on the real card,</text>
+  <text class="note" x="790" y="570">never as the model's text.</text>
+</svg>

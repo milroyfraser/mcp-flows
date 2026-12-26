@@ -1,0 +1,265 @@
+# Progress
+
+The steps are the build order in the handover document.
+
+## 22 December 2026: step 9, login over MCP
+
+Steps 6 and 7 still wait for Milroy's check of the examples, so this one came first.
+
+**Works, with tests**
+
+- One list of users and roles, in SQLite, for both doors. `npm run user` adds a user, changes roles, makes a new key and stops a user. A change counts at once.
+- A person proves who they are with a sign-in key that is shown once. Only its hash is kept, and the same goes for every token.
+- Over MCP it's OAuth, the standard way: the client registers itself, the person gives their key on a page of ours, and each call then carries a token that says who they are. We are our own small authorization server (`src/login.js`): the code grant with PKCE, and refresh tokens that change at every use. The MCP library does the part that checks a call's token.
+- The web page asks for the same key and keeps a session in a cookie. A request that changes something from another site's page isn't taken.
+- The secrets in the two addresses are gone. The MCP address is `/mcp` and the web page is `/flows`.
+- A first start makes `operator`, with every role, and prints its key once, so `npm start` can still be used at once.
+- The role rules were there already. Now a run's history names the real person, and a person can only start and press what their roles allow.
+
+**Tried by hand, in a browser, on this computer**
+
+- Signing in on the web page with a wrong key and with the right one, and signing out.
+- The page an AI client sends a person to, and the way back to the client with the code.
+
+**Tried by hand, with a real AI client, on 25 December**
+
+- Claude Code in the Claude desktop app, through the tunnel's `https` address: it found the sign-in, Milroy gave the key on the page, and a call after that (`flows_runs`) was answered as `operator`.
+- The desktop app refused to open the sign-in page at `http://localhost`. It wants `https`.
+
+**Not tried yet**
+
+- Claude (the chat app) as a connector, and Claude Code in a terminal with `http://localhost`.
+- A run with a card, started by a signed-in client.
+
+**Open**
+
+- The two Claude connectors that were made on 20 and 22 December have the old addresses with a secret, and those are gone. They need to be added again with the new address, and the program needs `FLOWS_ADDRESS` set to the tunnel's address.
+- The old files `secret` and `web-secret` in `data/` aren't used any more and can be deleted.
+- A client can only register itself. The newer way, where a client's ID is an address that we fetch, isn't built, because it makes this program fetch addresses a stranger chose.
+- A client's own address must be `https`, or on this computer. An app that uses its own kind of address, such as `cursor://`, can't sign in yet.
+- There's no limit on how often a key can be guessed. A key has 256 random bits, so guessing can't work, but nothing slows it down either.
+- A person sees the runs they started and the runs that wait for one of their roles, on the web page and over MCP. While a run waits for someone else, they see that it waits and for which role, and nothing from the step. A flow's owner role also watches that flow's other runs. Someone who pressed on a run and didn't start it loses sight of it once it has left them.
+- Any AI client can register itself, so someone could send a person a sign-in link for a client of their own. The page names the client and where it goes back to, and that is the only guard.
+- A refresh token that was used already is refused, but its use ends nothing else. So a stolen one that is used first keeps working, until the person gets a new key.
+- On `localhost`, a browser sends the session cookie to every port of this computer, because cookies don't know ports. Behind `https` with a name of its own, that isn't so.
+- Event runs go on as `event:<connection>`, with no role, as before.
+
+## 22 December 2026: the card in Claude, and real posting
+
+**Seen in Claude, with the sandbox behind a tunnel** (20 December)
+
+- The card of example E is drawn in the chat, and its Publish button reaches the server. The history says the press came from the card.
+- The model didn't get the card's code. Asked to publish by itself, it couldn't. Claude's own check stopped that before it reached our server, so our refusal wasn't what acted there. The tests cover it.
+
+**Works, with tests**
+
+- `FLOWS_ENVIRONMENT=live npm start` runs what `npm run go-live` published, and nothing else.
+- Live has only the real services whose settings are there (`connections/live.js`). For now that's the blog on GitHub.
+- A flow that needs a service live doesn't have can't be published, so it can never stop live from starting.
+- Live refuses `FLOWS_LONGEST_WAIT`, which would cut real time limits short, and a blog token with a character a token can't have.
+- Live has the web page too.
+
+**Done for real, once** (22 December)
+
+- Milroy pressed Publish on the live card in Claude, and the post is on the real blog. That ran the code from before the three fixes above. The fixes have tests, and weren't tried by hand.
+
+**Open**
+
+- Live has no events yet, because no real service sends any.
+- Flows can't take a post back. That's done in the blog's repository.
+- The web page doesn't say that it's live. Only the start does.
+
+## 20 December 2026: step 8, the web page and the runs screen
+
+Steps 6 and 7 wait for Milroy's check of the examples, so this one came first.
+
+**Works, with tests**
+
+- A web page from the same program and port (`src/web.js`, `src/web/`). `npm start` prints its address.
+- The runs screen: the newest 100 runs, and for each run its card and every step of its history.
+- A person can start a flow there, and press every button, also the ones that can't be undone.
+- The card is the same page an AI client shows (`src/card/`), in a frame. The web page plays the client for it, so the card is written once.
+- A run that moves somewhere else, by a time limit, an event or an AI client, shows within five seconds.
+
+**Looked at in a browser, with the sandbox** (`npm start`): starting and publishing a post, the list, a run that an event started, a run cancelled from outside the page, dark, and a phone's width.
+
+**Choices**
+
+- The web page has a secret of its own in its address (`FLOWS_WEB_SECRET`). The page gets each card's code, so whoever has only the MCP address, such as an AI client, can't read a code there.
+- The page may only run its own script and the card's (a content security policy), and the card's frame can't reach into the page.
+- The history calls a press on the web page "on the card", the same as in an AI client. It doesn't say which door.
+- A start form is drawn by the card, as a card with one button.
+- One operator sees every run, until there's a login (step 9).
+
+**Open**
+
+- An amount in a start form is always in euro. No example needs one yet.
+- The list has no search and no filter.
+- The page asks the server every five seconds. That's enough for one person, and not for many.
+- A link on a card opens in a new tab. That hasn't been tried, and a browser may stop it.
+- Nothing tests the page's own script. It was only looked at in a browser.
+- The examples screen (step 5) isn't built. The ladder and versions screens come with steps 6 and 7.
+
+## 16 December 2026: step 5, prompt tools, with examples C and D
+
+**Works, with tests**
+
+- Prompt tools run (`src/model.js`): one short question to a model on this computer, through Ollama. An answer that doesn't fit sends the run to a person. The history names the model and the cost.
+- Examples and scoring (`src/score.js`, `npm run score`): the same or not the same, with a list of the wrong ones.
+- A prompt tool can't be published before its owner's role has checked every example, it has a `passMark`, and its model reaches it.
+- An answer that a person corrects on a card is kept as a likely new example, for the owner to confirm or drop. There's no screen for it yet.
+- Example C, ask for a refund (`flows/refund-request`). Under 50 euro with a simple reason is paid at once. The rest goes to a manager.
+- Example D, sort a new lead (`flows/new-lead`). An event starts it, and a hot lead gives sales a task. `npm run fake-lead` plays the website.
+
+**Measured on the Mac, on made-up examples that no person has checked yet**
+
+| Model | Reason for a refund (22) | New lead (21) |
+| --- | --- | --- |
+| `gemma4:12b`, used in both | 20 | 21 |
+| `bonsai-2:27b` | 21 | 21 |
+| `llama3.2` | 13 | 7 |
+| `qwen2.5:1.5b` | 11 | 11 |
+
+`gemma4:12b` is about five times faster than `bonsai-2:27b`. Both its mistakes send the refund to the manager. The same author wrote the prompts and the examples, so this is only a first look.
+
+**Choices**
+
+- A prompt tool can only give fixed sets, true or false, and numbers.
+- Every model runs on this computer for now, also for tools marked `anywhere`.
+- A refund request starts at a card, so an AI client can't send one by itself.
+- Earlier refunds of an order count towards the 50 euro limit.
+- The limit is looked at once more right before a small refund is paid. Looking and paying are one step for each order, kept by the payments connection (`inTurn`), so requests that come in together can't pass the limit, in any version of the flow. When it no longer fits, the manager decides, with what was found at that moment.
+- A refund whose time ran out while it waited for its turn isn't paid afterwards.
+- A wrong signature and an unknown connection get the same answer at `/events/<connection>`. Each connection's refused events are logged once a minute at most, with how many were left out.
+- An example the owner has decided about isn't changed by a later correction on the card.
+
+**Open**
+
+- Confirmed examples stay in the database, and `npm run score` doesn't read them yet.
+- Without Ollama a refund request waits in `needs_person`, and the manager can't take it over.
+- The fake payments connection keeps the turns inside this one program. A real payment service needs its own way to do `inTurn`.
+- Who checked an example is only a claim in a file until there's a login.
+
+**Needed from Milroy:** check the examples in `flows/refund-request/examples.json` and `flows/new-lead/examples.json`, and choose the pass marks.
+
+## 16 December 2026: step 4, events and example B
+
+**Works, with tests**
+
+- An event from an outside system can start a flow (`starts_on`). Events come in at `/events/<connection>`, and the connection checks the signature.
+- One event starts at most one run, also when it comes twice at once or the program stops right after taking it.
+- Such a run has no person. It's started by `event:payments`, which has no role.
+- Example B, follow up a failed payment (`flows/failed-payment`): a reminder, three days of waiting, a check, and a pause if nothing came in. `npm run fake-payment` plays the payment company.
+
+**Choices**
+
+- Only one flow can want each kind of event, and its newest version gets it.
+- The sender gets its answer when the run is kept, before any work.
+- An event whose data doesn't fit is refused and not remembered, so it can be sent again.
+
+**Open**
+
+- A payment company may send a new event for each failed attempt. Each would start its own run and reminder. This needs an answer before the real Stripe connection.
+- Stopping the program while a reminder is being sent hands that run to a person.
+- Nothing reopens a paused account yet.
+- There's no limit on how many events can come in.
+
+## 16 December 2026: step 3, the sandbox runner and the publish gate
+
+**Works, with tests**
+
+- `npm run check` walks every flow through the sandbox (`src/walk.js`). It fails when a line, a time limit or a tool is never tried. It runs on every push.
+- `npm run go-live` publishes a version (`src/publish.js`). It tests a copy of the files and keeps that same copy, so nothing can change between the test and live use.
+- A published version can't change. A changed file stops the live engine from starting.
+
+**Choices**
+
+- A flow's walks are written down in `walks.json`, not made up by the runner. They are short, and they say what the flow is meant to do.
+- Cancelling and "try again" are part of the engine, so the engine's tests cover them, not the walks.
+
+**Open**
+
+- Nothing runs live yet: there are no real connections.
+- The nightly check waits for a real sandbox, such as Stripe's. With the fakes it would find nothing new.
+
+## 16 December 2026: example A, with fake payments and a fake customer list
+
+**Works, with tests**
+
+- Example A, sign up for a plan (`flows/sign-up`): choose a plan, choose extra tokens, check the summary with tax, pay on the payment company's page, and get saved as a customer.
+- The total is worked out in whole cents, for every mix of country, plan and tokens.
+- "I've paid" only makes the flow go and look. Stopping, or running out of time, closes the payment page first. If the money came in before that, the customer is still saved.
+- Two more fakes, `connections/fake-payments.js` and `connections/fake-crm.js`. Nobody can pay on the fake page, so there "I've paid" is enough.
+
+**Looked at in a browser, with the stand-in client** (`npm run preview`, then `?example=sign-up`): the whole way from plan to customer, a missing choice, a change on the summary, a payment that isn't in yet, and the first card on a phone's width in dark.
+
+**Fixed on the card:** with unsaved changes on it, only saving or stopping works now. Before, a press that could be undone went ahead with the old values.
+
+**Choices**
+
+- Prices and tax rates are made up for the example, and sit in the flow's code. What tax a real sale needs depends on more than the country.
+- Tax is worked out for each part and then added, so today's total is exactly the two parts that are paid.
+
+**Open**
+
+- Cancelling a run that's stuck in `needs_person` doesn't close its payment page. The format has no way yet to clean up after a cancel.
+- The real Stripe and HubSpot connections aren't written.
+
+**Needed from Milroy, for the real connections:** a Stripe sandbox and a HubSpot test account, with their test keys in environment settings.
+
+## 16 December 2026: step 2, with a fake blog
+
+**Works, with tests**
+
+- Example E, publish a post (`flows/publish-post`): check the draft, show it on a card, publish, or mark it as posted by hand.
+- A fake blog (`connections/fake-blog.js`) that writes to a local file.
+- The MCP server (`src/mcp.js`, `src/http.js`), behind an address with a secret in it. `npm start` runs it.
+- One page that draws every card (`src/card/`). It's written by hand and loads nothing from outside.
+- A press that can't be undone needs the card's own code. An answer passed on by a model is refused there, and the history says which way each answer came in.
+
+**Looked at in a browser, with a stand-in for the AI client** (`npm run preview`): changing and publishing a post, a draft with mistakes, amounts, light and dark, and a phone's width.
+
+**Not proven yet**
+
+- The card hasn't been opened in Claude. Two things to see there: a button reaches the server, and the model doesn't get the card's code. The spec says the part that holds it isn't meant for the model, but the client decides. **Real posting stays off until this is seen.**
+
+**Choices**
+
+- One new package, `@modelcontextprotocol/server`. The HTTP part and the card's page are our own, to avoid more.
+- The blog only, with no second channel. One approval for two channels needs a design first.
+- `npm start` refuses anything but the sandbox.
+- One operator has every role until there's a login (step 9).
+
+**Written, but not switched on:** `connections/github-blog.js`, which adds a post to the real blog through GitHub. It has only talked to a pretend GitHub.
+
+**Next:** the test in Claude, then real posting to the blog.
+
+**Needed from Milroy**
+
+- A named tunnel with a fixed address, for the test in Claude.
+- A GitHub token for the blog's repository only, in an environment setting.
+
+## 16 December 2026: steps 0 and 1
+
+**Works, with tests**
+
+- Flow files load, and the map is checked (`src/map.js`).
+- Runs and their history are kept in one SQLite file, and go on after a restart.
+- Cards, as data and as text. The server checks each press: the role, the step and the data.
+- Time limits, a cap on going round, `needs_person` with "try again", and cancelling.
+- Two environments. Each has its own connections and its own database file.
+- The tests run on every push (`.github/workflows/checks.yml`).
+
+**Choices the handover left open**
+
+- A person's line names the card's `action`. The handover's sketch used a rule for this. An action can be checked without running anything.
+- The first line that fits is followed. No line that fits means `needs_person`.
+- "Try again" repeats a failed tool only when the owner asks. If the tool had finished but no line fits, a read-only tool is asked again. One that changes something isn't: the run only looks for a way on.
+- A card stops working at its time limit, even when the clock hasn't looked yet.
+- The person must come right before a tool that can't be undone. One approval for two channels in a row needs a design first.
+
+**Open**
+
+- Nothing checks yet that a card shows every value the next tool will use. That would be a good map check before example A.
+- Prompt tools are checked but refuse to run until step 5.
+- Publishing, and keeping a published version unchanged, come with step 3.

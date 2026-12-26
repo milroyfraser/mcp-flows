@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { defineFlow, limitExceptions, loadFlow, mapProblems, publicPart } from "../src/index.js";
+import manifest from "./fixtures/refund/flow.json" with { type: "json" };
+import { cards, rules, tools } from "./fixtures/refund/index.js";
+
+// The problems after one change to a sound flow.
+function problemsAfter(change) {
+  const parts = { manifest: structuredClone(manifest), tools: Object.fromEntries(Object.entries(tools).map(([name, tool]) => [name, { ...tool, labels: { ...tool.labels } }])), rules: { ...rules, always: () => true }, cards: { approval: { ...cards.approval, actions: { ...cards.approval.actions } } } };
+  change(parts, (from, to) => parts.manifest.lines.find((line) => line.from === from && line.to === to));
+  return mapProblems(parts);
+}
+const finds = (pattern, change) => {
+  const problems = problemsAfter(change);
+  assert.ok(problems.some((problem) => pattern.test(problem)), `${pattern} isn't in: ${JSON.stringify(problems)}`);
+};
+
+test("the sound flow has no problems, and loads from its folder", async () => {
+  assert.deepEqual(problemsAfter(() => {}), []);
+  const loaded = await loadFlow(`${import.meta.dirname}/fixtures/refund`);
+  assert.equal(loaded.manifest.flow, "test.refund");
+  assert.throws(() => (loaded.manifest.states.done.type = "work"), TypeError);
+  await assert.rejects(loadFlow("nowhere"), { code: "flow_unreadable" });
+});
+
+test("every state can be reached and can end", () => {
+  finds(/Nothing leads to lost/, ({ manifest: m }) => (m.states.lost = { type: "end", title: "Lost" }));
+  finds(/Nothing leads on from pay_out/, ({ manifest: m }) => m.lines.pop());
+  finds(/cool_off could never end/, ({ manifest: m }) => {
+    m.states.circle = { type: "wait", title: "Circle", time_limit: "1d", on_timeout: "cool_off" };
+    m.states.cool_off.on_timeout = "circle";
+  });
+  finds(/needs an end state/, ({ manifest: m }, line) => {
+    for (const id of ["done", "rejected"]) delete m.states[id];
+    line("pay_out", "done").to = "look_up";
+    line("review", "rejected").to = "look_up";
+  });
+  finds(/nothing can come after "always"/, (_, line) => Object.assign(line("look_up", "pay_out"), { to: "review", rule: "always", limit_exception: false }));
+});
+
+test("a wait has a time limit, and every name points to something", () => {
+  finds(/review needs a time limit/, ({ manifest: m }) => delete m.states.review.time_limit);
+  finds(/review needs a time limit/, ({ manifest: m }) => (m.states.review.time_limit = "soon"));
+  finds(/only waits, so it needs on_timeout/, ({ manifest: m }) => delete m.states.cool_off.on_timeout);
+  finds(/rule that isn't there: gone/, (_, line) => (line("look_up", "review").rule = "gone"));
+  finds(/rule that isn't there: toString/, (_, line) => (line("look_up", "review").rule = "toString"));
+  finds(/tool that isn't there/, ({ manifest: m }) => (m.states.pay_out.tool = "gone"));
+  finds(/card that isn't there/, ({ manifest: m }) => (m.states.review.card = "gone"));
+  finds(/needs a text version/, ({ cards: c }) => delete c.approval.text);
+  finds(/action approve on review leads nowhere/, ({ manifest: m }) => m.lines.splice(2, 1));
+  finds(/needs an action its card has/, (_, line) => (line("review", "pay_out").action = "agree"));
+  finds(/"tme_limit" isn't a part/, ({ manifest: m }) => (m.states.review.tme_limit = "3d"));
+  finds(/built in/, ({ manifest: m }) => (m.states.cancelled = { type: "end", title: "x" }));
+  finds(/key or a token/, ({ manifest: m }) => (m.description = `sk_test_${"a".repeat(24)}`));
+});
+
+test("what can't be undone needs a person right before it, or a declared limit", () => {
+  finds(/pay_out can't be undone, so the line from look_up needs a person/, (_, line) => delete line("look_up", "pay_out").limit_exception);
+  finds(/needs a real limit/, ({ manifest: m }, line) => {
+    m.lines = m.lines.filter((one) => one !== line("look_up", "review"));
+    m.lines.push({ from: "look_up", to: "pay_out", who: "system", rule: "always", limit_exception: true });
+  });
+  finds(/can't follow from time running out/, ({ manifest: m }) => (m.states.cool_off.on_timeout = "pay_out"));
+  finds(/a run can't start there/, ({ manifest: m }) => (m.start = "pay_out"));
+  assert.deepEqual(limitExceptions({ manifest }), [{ from: "look_up", to: "pay_out", rule: "isSmall" }]);
+});
+
+test("a person or an event can start it, and the event is named in full", () => {
+  const on = (starts_on, starts) => ({ manifest: m }) => Object.assign(m, { starts_on, starts });
+  const event = { connection: "payments", event: "payment.failed" };
+  assert.deepEqual(problemsAfter(on(event)), []);
+  assert.deepEqual(problemsAfter(on(event, ["clerk"])), []);
+  finds(/who can start it, or starts_on/, on(undefined));
+  finds(/who can start it/, on(event, []));
+  for (const odd of [null, "payments", ["payments"]]) finds(/must name a connection and an event/, on(odd));
+  for (const connection of [undefined, 5, "", "a/b", ["payments"]]) finds(/name of a connection/, on({ ...event, connection }));
+  for (const name of [undefined, 5, " "]) finds(/name of an event/, on({ ...event, event: name }));
+  finds(/starts_on: "secret" isn't a part/, on({ ...event, secret: "x" }));
+});
+
+test("every label is set on purpose", () => {
+  finds(/must set destructiveHint/, ({ tools: t }) => delete t["payments.refund"].labels.destructiveHint);
+  finds(/both read-only and destructive/, ({ tools: t }) => (t["payments.refund"].labels.readOnlyHint = true));
+});
+
+test("a prompt tool only reads, has checked examples with an owner, and keeps local data local", () => {
+  const prompt = (more) => ({ tools: t }) => {
+    const { run, connections, ...rest } = t["orders.find"];
+    t["orders.find"] = { ...rest, deterministic: false, prompt: "Is it known?", examplesOwner: "support", examples: [{}], model: "ollama/llama3.2", ...more };
+  };
+  assert.deepEqual(problemsAfter(prompt({})), []);
+  finds(/must be a local one/, prompt({ model: "some/frontier-model" }));
+  finds(/must be a local one/, prompt({ model: "ollama/big:cloud" }));
+  assert.deepEqual(problemsAfter(prompt({ model: "some/frontier-model", data: "anywhere" })), []);
+  finds(/needs an owner/, prompt({ examplesOwner: undefined }));
+  finds(/needs checked examples/, prompt({ examples: [] }));
+  finds(/can't use a connection/, prompt({ connections: ["database"] }));
+  finds(/can't have a run function/, prompt({ run() {} }));
+  // Its answer is a fixed set, true or false, or a number, so it can be scored.
+  assert.deepEqual(problemsAfter(prompt({ output: { known: "boolean", sort: ["new", "old"], count: "integer?" } })), []);
+  for (const type of ["string", "text", "text?", "url", "money"]) finds(/must be a fixed set, true or false, or a number/, prompt({ output: { known: "boolean", more: type } }));
+  finds(/must be a fixed set/, prompt({ output: {} }));
+  assert.deepEqual(problemsAfter(prompt({ passMark: 1 })), []);
+  for (const passMark of [0, 1.1, "0.9", null]) finds(/passMark is the part/, prompt({ passMark }));
+});
+
+test("each field a tool or card gets comes from a real place, in its type", () => {
+  finds(/doesn't say where "order_id"/, ({ manifest: m }) => delete m.states.look_up.takes.order_id);
+  finds(/which isn't there/, ({ manifest: m }) => (m.states.look_up.takes.order_id = "input.gone"));
+  finds(/another type/, ({ manifest: m }) => (m.states.look_up.takes.order_id = "input.amount"));
+  finds(/nothing there asks for/, ({ manifest: m }) => (m.states.look_up.takes.note = "input.note"));
+});
+
+test("a required field always has a value by the time it's needed", () => {
+  finds(/look_up needs "order_id", but a run can get there without it/, ({ manifest: m }) => (m.input.order_id = "string?"));
+  // Only "change" gives an amount, and a run can be approved without it.
+  finds(/pay_out needs "amount"/, ({ manifest: m }) => (m.states.pay_out.takes.amount = "review.amount"));
+  // Reached only by an action that gives the field, so it's always there.
+  const told = (shape) => ({ manifest: m, tools: t, cards: c }, line) => {
+    c.approval.actions.reject = shape;
+    t["customer.tell"] = { ...t["orders.find"], connections: [], input: { reason: "text" } };
+    m.states.tell = { type: "work", title: "Tell the customer", tool: "customer.tell", takes: { reason: "review.reason" } };
+    line("review", "rejected").to = "tell";
+    m.lines.push({ from: "tell", to: "rejected", who: "system", rule: "always" });
+  };
+  assert.deepEqual(problemsAfter(told({ reason: "text" })), []);
+  finds(/tell needs "reason"/, told({ reason: "text?" }));
+});
+
+test("a broken flow is refused with every problem, and odd files don't crash the check", () => {
+  assert.throws(() => defineFlow({ ...manifest, title: "", owner: "" }, { tools, rules, cards }), (error) => error.problems.length === 2);
+  assert.throws(() => defineFlow(manifest, { tools, cards, rules: { ...rules, always: () => false } }), /built in/);
+  for (const odd of [null, [], {}, { states: [], lines: {} }, { states: { a: null }, lines: [null] }, { states: { a: null }, lines: [{}] }]) assert.throws(() => defineFlow(odd), { code: "flow_has_problems" });
+});
+
+test("the public part shows the map and the cards, and nothing about how the work is done", () => {
+  const shown = publicPart({ manifest, cards });
+  assert.deepEqual(shown.states.review.card.actions.reject, { reason: "text" });
+  assert.equal(shown.lines.length, manifest.lines.length);
+  const text = JSON.stringify(shown);
+  for (const hidden of ["payments.refund", "orders.find", "isSmall", "takes", "limit_exception"]) assert.ok(!text.includes(hidden), hidden);
+});

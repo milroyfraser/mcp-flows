@@ -1,0 +1,26 @@
+{
+  "format": "0.1",
+  "flow": "lead.sort",
+  "version": "1.0.0",
+  "title": "Sort a new lead",
+  "description": "Reads a new lead, sorts it as hot, normal or no fit, and gives sales a task when it's hot.",
+  "input": { "lead": "string" },
+  "starts_on": { "connection": "crm", "event": "lead.created" },
+  "owner": "sales",
+  "start": "look_up",
+  "states": {
+    "look_up": { "type": "work", "title": "Look up the lead", "tool": "lead.find", "takes": { "lead": "input.lead" } },
+    "sort": { "type": "work", "title": "Read the message", "tool": "lead.sort", "takes": { "company": "look_up.company", "people": "look_up.people", "message": "look_up.message" } },
+    "save": { "type": "work", "title": "Save the kind", "tool": "lead.save", "takes": { "lead": "input.lead", "kind": "sort.kind" } },
+    "tell_sales": { "type": "work", "title": "Give sales a task", "tool": "task.add", "takes": { "lead": "input.lead", "company": "look_up.company" } },
+    "with_sales": { "type": "end", "title": "Sales will call" },
+    "sorted": { "type": "end", "title": "Sorted" }
+  },
+  "lines": [
+    { "from": "look_up", "to": "sort", "who": "system", "rule": "always" },
+    { "from": "sort", "to": "save", "who": "system", "rule": "always" },
+    { "from": "save", "to": "tell_sales", "who": "system", "rule": "isHot" },
+    { "from": "save", "to": "sorted", "who": "system", "rule": "always" },
+    { "from": "tell_sales", "to": "with_sales", "who": "system", "rule": "always" }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "format": "0.1",
+  "flow": "post.publish",
+  "version": "1.0.0",
+  "title": "Publish a post",
+  "description": "Publishes a finished draft on the blog. A person checks it on a card first, can change it there, and presses Publish.",
+  "input": { "title": "string", "text": "text", "summary": "string?", "link": "string?" },
+  "starts": ["author"],
+  "owner": "editor",
+  "start": "check",
+  "states": {
+    "check": {
+      "type": "work",
+      "title": "Check the draft",
+      "tool": "post.check",
+      "takes": {
+        "title": ["review.title", "input.title"],
+        "text": ["review.text", "input.text"],
+        "summary": ["review.summary", "input.summary"],
+        "link": ["review.link", "input.link"]
+      }
+    },
+    "review": {
+      "type": "wait",
+      "title": "Ready to publish?",
+      "card": "draft",
+      "takes": { "title": "check.title", "summary": "check.summary", "text": "check.text", "link": "check.link", "address": "check.address", "to_fix": "check.to_fix" },
+      "time_limit": "14d"
+    },
+    "publish_blog": {
+      "type": "work",
+      "title": "Publish on the blog",
+      "tool": "blog.publish",
+      "takes": { "slug": "check.slug", "title": "check.title", "summary": "check.summary", "text": "check.text", "link": "check.link" }
+    },
+    "done": { "type": "end", "title": "Published", "card": "published", "takes": { "title": "check.title", "address": ["publish_blog.address", "review.posted_at"] } },
+    "stopped": { "type": "end", "title": "Not published" }
+  },
+  "lines": [
+    { "from": "check", "to": "review", "who": "system", "rule": "always" },
+    { "from": "review", "to": "publish_blog", "who": "editor", "action": "publish", "rule": "draftIsReady" },
+    { "from": "review", "to": "check", "who": "editor", "action": "save_changes" },
+    { "from": "review", "to": "done", "who": "editor", "action": "posted_by_hand" },
+    { "from": "review", "to": "stopped", "who": "editor", "action": "cancel" },
+    { "from": "publish_blog", "to": "done", "who": "system", "rule": "always" }
+  ]
+}
