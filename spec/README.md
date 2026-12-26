@@ -1,6 +1,6 @@
 # Flows
 
-Flows an AI follows and a person approves. Tested like software, run on low-cost AI models.
+Flows an AI follows, step by step. A step can stop for a person where the flow says so. Tested like software, run on low-cost AI models.
 
 This folder is a first draft of an extension to the Model Context Protocol (MCP). It is not submitted or published anywhere.
 
@@ -10,7 +10,7 @@ This folder is a first draft of an extension to the Model Context Protocol (MCP)
 
 ## What a flow is
 
-A flow is a fixed map of steps that an AI client follows and a person approves. Technically it is a state machine, drawn as a graph.
+A flow is a fixed map of steps that an AI client follows. A step can stop for a person where the flow says so. Technically it is a state machine, drawn as a graph.
 
 A flow sits beside tools, resources and prompts. A server offers it. A client shows the step a run is at. A person chooses at each step that waits for them. The server decides every move.
 
