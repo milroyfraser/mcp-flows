@@ -78,7 +78,7 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
     }
     const server = new McpServer(
       { name: NAME, version: VERSION },
-      { instructions: "These tools run flows: fixed steps that an AI client follows and a person approves. A run stops at a card when a person has to decide. Never decide for the person: show them the card, or tell them what it says and what they can choose. Choices marked \"only on the card\" can't be passed on as text." , extensions: [flowsExtension({ engine, userOf, onProblem })] },
+      { instructions: "These tools run flows: fixed steps that an AI client follows. Some steps need a person. A run stops at a card when a person has to decide. Never decide for the person: show them the card, or tell them what it says and what they can choose. Choices marked \"only on the card\" can't be passed on as text." , extensions: [flowsExtension({ engine, userOf, onProblem })] },
     );
     server.registerResource("card", CARD, { mimeType: CARD_TYPE, description: "Shows the card of a run." }, async () => ({ contents: [{ uri: CARD, mimeType: CARD_TYPE, text: page, _meta: { ui: { prefersBorder: true } } }] }));
 
