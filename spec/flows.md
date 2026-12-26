@@ -283,7 +283,8 @@ The engine has both, and has them as tools too (see [The tool form](#the-tool-fo
 ```
 
 - `step` goes up by one at every move. An action names the step it was made for.
-- A field with no `value` is a fact the step shows that has nothing in it yet. A client leaves it out when it shows the step, and may offer it where the person edits.
+- A field with no `value` is a fact the step shows that has nothing in it yet. A client leaves it out when it shows the step.
+- `draft` is `null`, or the values proposed for one of the step's actions: `{ "action": "change", "fields": [ … ] }`, with fields in the same form as the step's own. See [Values come from the conversation](#values-come-from-the-conversation).
 - `status` is `working`, `waiting`, `needs_person` or `ended`.
 - A step is made for one person. `actions` holds only what that person may do now, by their roles. Another person may see other actions for the same run.
 - `final` is worked out by the server from the map. An action is final when one of its lines leads to a state from which a tool that can't be undone can be reached by `system` lines and timeouts alone. On a run that was handed over, the steps that go on without a person count as such lines too, so more actions are final there. That stays so when the server's level goes back to asking.
@@ -319,6 +320,25 @@ There are two ways to send a choice:
 
 1. **From the step's screen.** The person presses a button that the client drew. The client sends the action with the proof it holds for that step.
 2. **As text.** The person tells the model what they want, and the model passes it on with no proof. A client SHOULD only do this after the person said their choice.
+
+#### Values come from the conversation
+
+A step's screen has no boxes to type in. A flow runs inside a conversation, so what an action needs is taken from what the person said:
+
+1. The model proposes the values for one action of the step. This moves nothing.
+2. The server checks them against the action's fields and keeps them with the run. A value that isn't given stays as the step shows it.
+3. The step then carries them in `draft`. The client shows them as labels and values, next to that action.
+4. The person presses the action. The client sends `flows/act` with exactly the values it showed.
+
+- A server MUST treat a proposal as no choice at all. Only `flows/act` moves a run.
+- A proposal MUST be for the run's step now. It MUST be gone once the run moves. A run holds one proposal: a new one for the same action adds to the last, and one for another action takes its place.
+- Everyone who may take the action gets the proposal in their step, not only the person whose conversation it came from.
+- A client MUST show every proposed value it sends, an empty one too.
+- A person may propose for an action only if they may take it.
+- A client SHOULD NOT offer boxes to type values in. It MAY let the person press one of a few choices, when an action asks for nothing else.
+- A model SHOULD only propose what the person said.
+
+**Not built yet:** the extension has no method of its own for proposing. In the engine it is the tool `flows_propose`, below. Whether it should be a seventh method is open.
 
 #### The rule
 
@@ -425,6 +445,7 @@ A server SHOULD also offer flows as plain tools, so they work in any MCP client.
 | `start_<name>`, such as `start_refund_request` | Starts a run. Its input schema is the flow's input |
 | `flows_runs` | Lists the person's runs, by group |
 | `flows_open` | Gives a run's step |
+| `flows_propose` | Passes on the values the person gave for one action. It chooses nothing: the card shows them, and the person's press sends them |
 | `flows_answer` | Passes on a choice as text. It takes no proof, so the server refuses a final action |
 | `flows_press` | Used by the card alone. It takes the proof |
 
