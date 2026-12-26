@@ -7,7 +7,7 @@
 (() => {
   const CODE = "mcp-flows/code";
   const root = document.getElementById("card");
-  const held = { view: null, code: null, phase: "loading", notice: "", edits: {}, open: null, more: {}, busy: false, host: {} };
+  const held = { view: null, code: null, phase: "loading", notice: "", busy: false, host: {} };
 
   /* ---------- Talking to the client ---------- */
 
@@ -62,14 +62,13 @@
     if (!view || result.isError) return false;
     const moved = held.view?.run !== view.run || held.view?.step !== view.step;
     Object.assign(held, { view, code: result._meta?.[CODE] ?? (moved ? null : held.code), phase: view.status === "ended" ? "done" : "ready" });
-    if (moved) Object.assign(held, { edits: {}, open: null, more: {}, editing: false });
     return true;
   }
   // The run went on, and this person has no part in it any more. What the card held of it goes,
   // with its buttons. Gives true when that's what the server said.
   function left(result) {
     if (result?.structuredContent?.refused !== "no_run" || !held.view) return false;
-    Object.assign(held, { view: { ...held.view, fields: [], actions: [], problem: null, waits_for: [], text: "" }, code: null, notice: "This run has moved on. It's no longer with you.", edits: {}, open: null, more: {}, editing: false });
+    Object.assign(held, { view: { ...held.view, fields: [], actions: [], problem: null, waits_for: [], text: "" }, code: null, notice: "This run has moved on. It's no longer with you." });
     draw();
     return true;
   }
@@ -125,7 +124,6 @@
   /* ---------- Values ---------- */
 
   const base = (type) => (typeof type === "string" ? type.replace("?", "") : "set");
-  const optional = (type) => typeof type === "string" && type.endsWith("?");
   const digits = (currency) => {
     try {
       return new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits;
@@ -142,28 +140,6 @@
     const places = digits(currency);
     const text = String(Math.abs(cents)).padStart(places + 1, "0");
     return `${cents < 0 ? "-" : ""}${places ? `${text.slice(0, -places)}.${text.slice(-places)}` : text}`;
-  }
-  // What a field starts as, as the text in its box.
-  const asInput = (type, value) => (value === undefined ? (base(type) === "boolean" ? false : "") : base(type) === "money" ? moneyText(value) : base(type) === "boolean" ? value : String(value));
-  // What a box holds, as data, or null when it isn't a number and should be. An amount never
-  // goes through a fraction, so cents stay exact.
-  function asData(type, text, before) {
-    const kind = base(type);
-    if (kind === "boolean") return text;
-    if (text === "" && (optional(type) || !["string", "text"].includes(kind))) return undefined;
-    if (kind === "integer" || kind === "number") {
-      const number = Number(text);
-      return (kind === "integer" ? Number.isSafeInteger(number) : Number.isFinite(number)) ? number : null;
-    }
-    if (kind !== "money") return text;
-    // "12.50" keeps the currency the card knows. "12.50 USD" names another one.
-    const [, minus, whole, part = "", named] = /^(-?)(\d+)(?:[.,](\d+))?(?:\s*([A-Za-z]{3}))?$/.exec(text.trim()) ?? [];
-    const currency = named?.toUpperCase() ?? before?.currency ?? "EUR";
-    // Three letters are only a currency when they are the code of one.
-    if (named && !Intl.supportedValuesOf("currency").includes(currency)) return null;
-    const places = digits(currency);
-    if (whole === undefined || part.length > places) return null;
-    return { cents: Number(`${minus}${whole}${part.padEnd(places, "0")}`), currency };
   }
 
   /* ---------- Drawing ---------- */
@@ -186,29 +162,6 @@
   }
 
   // The action that changes what the card shows: each of its fields is on the card.
-  const editorOf = ({ fields, actions }, shape) => actions.find((action) => action.fields.length && action.fields.every(({ name }) => shape.has(name))) ?? null;
-
-  function box(field, value, change, where, currency) {
-    const id = `${where}-${field.name}`;
-    const kind = base(field.type);
-    const common = { id, disabled: held.busy, on: { input: (event) => change(kind === "boolean" ? event.target.checked : event.target.value) } };
-    let input;
-    if (kind === "text") input = make("textarea", { ...common, maxlength: 50000 });
-    else if (kind === "set" && field.type.length <= MOST_CHIPS) return choices(field, value, change, id);
-    else if (kind === "set") input = make("select", common, make("option", { value: "", text: "Choose" }), ...field.type.map((one) => make("option", { value: one, text: one })));
-    else input = make("input", { ...common, type: { boolean: "checkbox", url: "url", date: "date" }[kind] ?? "text", ...(["integer", "number", "money"].includes(kind) ? { inputmode: "decimal" } : {}), ...(kind === "string" ? { maxlength: 500 } : {}) });
-    if (kind === "boolean") input.checked = value;
-    else input.value = value;
-    return make("div", { class: "field" }, make("label", { class: "label", for: id, text: currency ? `${field.label} (${currency})` : field.label }), input);
-  }
-
-  // A few choices are tiles, some more are chips, and a long list is a drop-down (see `box`).
-  // Each one is a radio button underneath, so the keyboard and a screen reader work as usual.
-  function choices(field, value, change, id) {
-    const one = (choice) => make("label", { class: "choice" }, make("input", { type: "radio", name: id, value: choice, checked: choice === value, disabled: held.busy, on: { change: () => change(choice) } }), make("span", { text: choice }));
-    const group = make("div", { class: field.type.length <= MOST_TILES ? "tiles" : "chips", role: "radiogroup", "aria-labelledby": `${id}-label` }, ...field.type.map(one));
-    return make("div", { class: "field" }, make("span", { class: "label", id: `${id}-label`, text: field.label }), group);
-  }
 
   // A step that can't be undone asks for more than a tap. The person presses and holds, and the
   // button fills while they do. Enter or the space bar, held down, does the same. Someone who
@@ -262,9 +215,10 @@
 
   // When choosing one thing is the only way on, there's no second button: the choice itself
   // is pressed.
-  function picks(field, chosen, id, buttons, action, say) {
+  // `proposed` is the choice the chat named, if any. It gets a tick, and still has to be pressed.
+  function picks(field, chosen, id, buttons, action, say, proposed) {
     const one = (choice) => {
-      const button = make("button", { type: "button", class: "choice", text: choice, on: action.final ? {} : { click: () => chosen(choice) } });
+      const button = make("button", { type: "button", class: choice === proposed ? "choice proposed" : "choice", "aria-current": choice === proposed ? "true" : undefined, text: choice, on: action.final ? {} : { click: () => chosen(choice) } });
       if (action.final) onHold(button, () => chosen(choice), say);
       buttons.push({ button, action });
       return button;
@@ -293,30 +247,16 @@
     }
     root.className = view.status;
 
-    const now = new Map(view.fields.map((field) => [field.name, field.value]));
-    // A new amount is in the currency the card already shows, and in EUR on a card with none.
-    const usual = view.fields.find((field) => base(field.type) === "money" && field.value)?.value.currency ?? "EUR";
-    const currencyOf = (field) => (base(field.type) === "money" ? (now.get(field.name)?.currency ?? usual) : undefined);
-    const editor = editorOf(view, new Set(view.fields.map(({ name }) => name)));
-    const edited = new Map(editor?.fields.map((field) => [field.name, field]) ?? []);
-    const textOf = (field) => held.edits[field.name] ?? asInput(field.type, now.get(field.name));
-    const isDirty = () => Object.entries(held.edits).some(([name, text]) => text !== asInput(edited.get(name).type, now.get(name)));
-    const dataOf = (fields, texts) => Object.fromEntries(fields.map((field) => [field.name, asData(field.type, texts(field), { currency: currencyOf(field) })]).filter(([, value]) => value !== undefined));
-    const sendIt = (action, all, texts) => {
-      // While editing, a fact that had nothing in it and wasn't touched is not sent at all.
-      const blank = ({ name }) => action === editor && now.get(name) === undefined && held.edits[name] === undefined;
-      const fields = all.filter((field) => !(blank(field) && optional(field.type)));
-      const data = dataOf(fields, texts);
-      for (const field of fields) if (blank(field) && data[field.name] === "") delete data[field.name];
-      const empty = fields.find(({ name, type }) => data[name] === undefined && !optional(type));
-      const wrong = fields.find(({ name }) => data[name] === null);
-      if (!empty && !wrong) return press(action, data);
-      if (empty) held.notice = `${empty.label}: ${base(empty.type) === "set" ? "choose one" : "fill this in"}.`;
-      else held.notice = `${wrong.label}: write ${{ integer: "a whole number, such as 12", money: "an amount, such as 12.50 or 12.50 USD" }[base(wrong.type)] ?? "a number, such as 12.50"}.`;
-      draw();
-    };
+    // A card has no boxes to type in. What a choice needs comes from the chat: the AI client
+    // proposes the values, the card shows them here, and the person's press sends them.
+    const draft = view.draft ?? null;
+    const proposed = draft ? (view.actions.find(({ name }) => name === draft.action) ?? null) : null;
+    const onward = view.actions.filter((action) => action.name !== "cancel");
+    // When choosing one thing is the only way on, the choices themselves are pressed. See `picks`.
+    const quick = onward.length === 1 && onward[0].fields.length === 1 && base(onward[0].fields[0].type) === "set" && onward[0].fields[0].type.length <= MOST_CHIPS ? onward[0] : null;
+    // A choice whose fields may all be left out needs nothing first.
+    const ready = (action) => action.fields.every(({ type }) => typeof type === "string" && type.endsWith("?")) || action === quick || action === proposed;
 
-    // Typing only changes which buttons work. Drawing again would lose the place in the text.
     const buttons = [];
     const note = make("p", { class: "note" });
     // The one button that waits for its second press: what the note says, and how it stops.
@@ -327,56 +267,36 @@
       settle();
     };
     const settle = () => {
-      const dirty = isDirty();
-      // A press sends what was saved, so with changes on the card only saving or stopping works.
-      for (const { button, action } of buttons) button.disabled = held.busy || (action === editor ? !dirty : action.blocked || (dirty && action.name !== "cancel") || (action.final && !held.code));
+      for (const { button, action } of buttons) {
+        button.disabled = held.busy || action.blocked || !ready(action) || (action.final && !held.code);
+        // A button that is switched off says why, in its own tip and in the note.
+        button.title = action.blocked ? "Not possible as things stand." : !ready(action) ? "Needs something from you first. Tell the assistant." : "";
+      }
       const quoted = (actions, word) => actions.map(({ label }) => `"${label}"`).join(` ${word} `);
-      const next = view.actions.filter((action) => action !== editor && action.name !== "cancel" && !action.blocked);
-      const final = next.filter((action) => action.final);
-      // A button that is switched off says why, in its own tip and in the note.
-      const closed = view.actions.filter((action) => action !== editor && action.blocked);
+      const final = onward.filter((action) => action.final && !action.blocked && ready(action) && held.code);
+      const closed = view.actions.filter((action) => action.blocked);
       const why = closed.length ? `${quoted(closed, "and")} ${closed.length > 1 ? "aren't" : "isn't"} possible as things stand.` : "";
-      for (const { button, action } of buttons) button.title = action !== editor && action.blocked ? "Not possible as things stand." : "";
-      note.textContent = waits ? waits.text : editing ? "" : dirty ? `Save your changes first${next.length ? `, then you can choose ${quoted(next, "or")}` : ""}.` : [final.length ? `${quoted(final, "and")} can't be undone. Press and hold, or press twice.` : "", why].filter(Boolean).join(" ");
+      note.textContent = waits ? waits.text : [final.length ? `${quoted(final, "and")} can't be undone. Press and hold, or press twice.` : "", why].filter(Boolean).join(" ");
       note.hidden = !note.textContent;
     };
 
-    // The card shows what there is to read. The boxes only come when the person asks to edit.
-    const editing = Boolean(editor) && held.editing === true;
-    const fields = view.fields.map((field) => (editing && edited.has(field.name) ? box({ ...edited.get(field.name), label: field.label }, textOf(edited.get(field.name)), (text) => ((held.edits[field.name] = text), settle()), "edit", currencyOf(edited.get(field.name))) : plain(field)));
-    const onward = view.actions.filter((action) => action !== editor && action.name !== "cancel");
-    const main = onward.find(({ final }) => final) ?? onward.find((action) => !action.fields.length || onward.length === 1) ?? null;
-    // When filling something in is the only way on, the card shows those boxes at once.
-    const form = onward.length === 1 && onward[0].fields.length ? onward[0] : null;
-    const filled = (field) => held.more[field.name] ?? asInput(field.type, now.get(field.name));
-    const boxes = (action) => action.fields.map((field) => box(field, filled(field), (text) => (held.more[field.name] = text), "more", currencyOf(field)));
-    // One choice out of a short list needs no button of its own. See `picks`.
-    const quick = form && form.fields.length === 1 && base(form.fields[0].type) === "set" && form.fields[0].type.length <= MOST_CHIPS ? form : null;
-    if (quick) fields.push(picks(quick.fields[0], (choice) => sendIt(quick, quick.fields, () => choice), "more", buttons, quick, say));
-    else if (form) fields.push(...boxes(form));
-    const row = view.actions.filter((action) => action !== quick && (!editing || action === editor)).map((action) => {
-      if (action === editor && !editing) return make("button", { type: "button", disabled: held.busy, text: "Edit", on: { click: () => ((held.editing = true), draw()) } });
-      const opens = action.fields.length > 0 && action !== editor && action !== form;
-      const work = () => {
-        if (action === form) return sendIt(form, form.fields, filled);
-        if (opens) return Object.assign(held, { open: held.open === action.name ? null : action.name, more: {} }), draw();
-        return action === editor ? sendIt(action, editor.fields, textOf) : press(action, {});
-      };
-      const button = make("button", { type: "button", class: action === main || (editing && action === editor) ? "main" : undefined, text: action.label, "aria-expanded": opens ? String(held.open === action.name) : undefined, on: action.final && !opens ? {} : { click: work } });
-      if (action.final && !opens) onHold(button, work, say);
-      buttons.push({ button, action });
-      return button;
-    });
-
-    if (editing) row.push(make("button", { type: "button", disabled: held.busy, text: "Don't change", on: { click: () => (Object.assign(held, { editing: false, edits: {} }), draw()) } }));
-
-    let more = null;
-    const opened = !editing && view.actions.find(({ name }) => name === held.open);
-    if (opened) {
-      const go = make("button", { type: "button", class: "main", disabled: held.busy, text: opened.label, on: opened.final ? {} : { click: () => sendIt(opened, opened.fields, filled) } });
-      if (opened.final) onHold(go, () => sendIt(opened, opened.fields, filled), say);
-      more = make("div", { class: "more" }, make("div", { class: "fields" }, ...boxes(opened)), make("div", { class: "actions" }, go));
-    }
+    const fields = view.fields.map(plain);
+    const main = (proposed !== quick && proposed) || onward.find(({ final }) => final) || onward.find((action) => !action.fields.length || onward.length === 1) || null;
+    if (quick) fields.push(picks(quick.fields[0], (choice) => press(quick, { [quick.fields[0].name]: choice }), "more", buttons, quick, say, proposed === quick ? draft.fields[0]?.value : undefined));
+    const row = view.actions
+      .filter((action) => action !== quick)
+      .map((action) => {
+        // The press sends exactly the values the card shows for this choice.
+        const work = () => press(action, action === proposed ? Object.fromEntries(draft.fields.map(({ name, value }) => [name, value])) : {});
+        const button = make("button", { type: "button", class: action === main ? "main" : undefined, text: action.label, on: action.final ? {} : { click: work } });
+        if (action.final) onHold(button, work, say);
+        buttons.push({ button, action });
+        return button;
+      });
+    // A choice that still needs something says what, one line each. It comes through the chat.
+    const asks = view.actions.filter((action) => !action.blocked && !ready(action)).map((action) => make("p", { class: "note ask", text: `"${action.label}" needs: ${action.fields.map(({ label }) => label).join(", ")}. Tell the assistant.` }));
+    // What was proposed in the chat, under the name of the choice it is for.
+    const more = proposed && proposed !== quick ? make("div", { class: "more" }, make("p", { class: "label", text: `${proposed.label}, with:` }), make("div", { class: "fields" }, ...draft.fields.map((field) => plain(field) ?? make("div", { class: "field" }, make("span", { class: "label", text: field.label }), make("p", { class: "value", text: "(empty)" }))))) : null;
 
     settle();
     root.replaceChildren(
@@ -388,9 +308,10 @@
         view.problem && make("p", { class: "alert", text: view.problem }),
         fields.some(Boolean) && make("div", { class: "fields" }, ...fields),
         held.notice && make("p", { class: "alert", role: "alert", text: held.notice }),
-        row.length && make("div", { class: "actions" }, ...row),
         more,
+        row.length && make("div", { class: "actions" }, ...row),
         note,
+        ...asks,
         held.busy && make("p", { class: "note", text: "Working on it" }),
       ].filter(Boolean),
     );
