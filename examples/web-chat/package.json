@@ -1,0 +1,23 @@
+{
+  "name": "mcp-flows-web-chat",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A web page with a chat that runs flows: a local model talks, the engine's card asks, a person confirms.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "vite build",
+    "start": "vite build && node server.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "@laravel/converse": "^1.0.0",
+    "@laravel/converse-react": "^1.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.6"
+  }
+}

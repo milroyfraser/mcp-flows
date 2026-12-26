@@ -34,7 +34,7 @@ npm ci
 npm start
 ```
 
-It prints two addresses: an MCP address for an AI client, and a web page for your browser. The web page lists the runs, and shows each one's card and history. A card has nothing to type in: the values a step needs come from the chat in your AI client, and you confirm them on the card. So start the flows from an AI client. The web page has no chat yet.
+It prints two addresses: an MCP address for an AI client, and a web page for your browser. The web page lists the runs, and shows each one's card and history. A card has nothing to type in: the values a step needs come from the chat in your AI client, and you confirm them on the card. So start the flows from an AI client. The web page has no chat yet. [examples/web-chat](examples/web-chat/README.md) is a web page that has one, with a model on your own computer.
 
 The first start also makes a user called `operator`, with every role, and prints its sign-in key once. You sign in with that key at both addresses: on the web page, and in the browser page your AI client opens when you add the MCP address to it. **Keep the key to yourself:** whoever has it can do what you can. See [Who may sign in](#who-may-sign-in) for more people, or for a new key.
 

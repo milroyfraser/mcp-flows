@@ -21,6 +21,7 @@ All of this has tests.
 - The rule that a choice that can't be undone needs a press on the card.
 - Cards with nothing to type in. The AI client proposes the values a choice needs, and the person confirms them on the card. See [How a card works](13-how-a-card-works.md#values-come-from-the-chat).
 - A web page for people with no AI client.
+- An example of a chat on a web page, with a model on your own computer: [examples/web-chat](../examples/web-chat/README.md). The engine's card is shown in the chat, and takes its values from it.
 - Sign-in, and one list of people and their roles, for both the AI client and the web page.
 - A person sees only the runs they have a part in: the ones that wait for one of their roles, the ones they started, and the ones they made a choice on. A flow's owner role sees the flow's other runs too.
 - Flows as their own part of MCP: the spec's own methods, such as `flows/list` and `flows/act`, beside the tools.
@@ -32,7 +33,7 @@ All of this has tests.
 
 - **A client that draws a step itself.** The server has the spec's own methods, such as `flows/list` and `flows/act`. No AI client knows them yet, so inside a client every flow still runs as a tool with a card.
 - **Cards drawn by the client itself.** Today the server's page draws them.
-- **A chat on the web page.** A card takes its values from a chat. The web page has none yet. There a person can press the buttons that ask for nothing. They can't make a choice that needs a value, or start a flow that needs one. A web example with a chat is next.
+- **A chat on the web page.** A card takes its values from a chat. The web page has none yet. There a person can press the buttons that ask for nothing. They can't make a choice that needs a value, or start a flow that needs one. [examples/web-chat](../examples/web-chat/README.md) shows a page that has one.
 - **Publishing flows on a domain.**
 - **Sharing a flow with other people.** Only the fingerprint of a published flow is built. See [Sharing a flow](08-sharing-a-flow.md).
 - **Flows that improve by themselves.** Only the parts it would stand on are built. See [Flows that improve](09-flows-that-improve.md).
