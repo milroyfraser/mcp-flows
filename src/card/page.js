@@ -156,9 +156,12 @@
       return (kind === "integer" ? Number.isSafeInteger(number) : Number.isFinite(number)) ? number : null;
     }
     if (kind !== "money") return text;
-    const currency = before?.currency ?? "EUR";
+    // "12.50" keeps the currency the card knows. "12.50 USD" names another one.
+    const [, minus, whole, part = "", named] = /^(-?)(\d+)(?:[.,](\d+))?(?:\s*([A-Za-z]{3}))?$/.exec(text.trim()) ?? [];
+    const currency = named?.toUpperCase() ?? before?.currency ?? "EUR";
+    // Three letters are only a currency when they are the code of one.
+    if (named && !Intl.supportedValuesOf("currency").includes(currency)) return null;
     const places = digits(currency);
-    const [, minus, whole, part = ""] = /^(-?)(\d+)(?:[.,](\d+))?$/.exec(text.trim()) ?? [];
     if (whole === undefined || part.length > places) return null;
     return { cents: Number(`${minus}${whole}${part.padEnd(places, "0")}`), currency };
   }
@@ -272,7 +275,7 @@
 
   function plain(field) {
     const kind = base(field.type);
-    const value = shownValue(field.type, field.value);
+    const value = field.value === undefined ? "" : shownValue(field.type, field.value);
     if (value === "") return null;
     const content =
       kind === "url" && /^https?:\/\//.test(value)
@@ -291,18 +294,25 @@
     root.className = view.status;
 
     const now = new Map(view.fields.map((field) => [field.name, field.value]));
+    // A new amount is in the currency the card already shows, and in EUR on a card with none.
+    const usual = view.fields.find((field) => base(field.type) === "money" && field.value)?.value.currency ?? "EUR";
+    const currencyOf = (field) => (base(field.type) === "money" ? (now.get(field.name)?.currency ?? usual) : undefined);
     const editor = editorOf(view, new Set(view.fields.map(({ name }) => name)));
     const edited = new Map(editor?.fields.map((field) => [field.name, field]) ?? []);
     const textOf = (field) => held.edits[field.name] ?? asInput(field.type, now.get(field.name));
     const isDirty = () => Object.entries(held.edits).some(([name, text]) => text !== asInput(edited.get(name).type, now.get(name)));
-    const dataOf = (fields, texts) => Object.fromEntries(fields.map((field) => [field.name, asData(field.type, texts(field), now.get(field.name))]).filter(([, value]) => value !== undefined));
-    const sendIt = (action, fields, texts) => {
+    const dataOf = (fields, texts) => Object.fromEntries(fields.map((field) => [field.name, asData(field.type, texts(field), { currency: currencyOf(field) })]).filter(([, value]) => value !== undefined));
+    const sendIt = (action, all, texts) => {
+      // While editing, a fact that had nothing in it and wasn't touched is not sent at all.
+      const blank = ({ name }) => action === editor && now.get(name) === undefined && held.edits[name] === undefined;
+      const fields = all.filter((field) => !(blank(field) && optional(field.type)));
       const data = dataOf(fields, texts);
+      for (const field of fields) if (blank(field) && data[field.name] === "") delete data[field.name];
       const empty = fields.find(({ name, type }) => data[name] === undefined && !optional(type));
       const wrong = fields.find(({ name }) => data[name] === null);
       if (!empty && !wrong) return press(action, data);
       if (empty) held.notice = `${empty.label}: ${base(empty.type) === "set" ? "choose one" : "fill this in"}.`;
-      else held.notice = `${wrong.label}: write a ${base(wrong.type) === "integer" ? "whole number, such as 12" : "number, such as 12.50"}.`;
+      else held.notice = `${wrong.label}: write ${{ integer: "a whole number, such as 12", money: "an amount, such as 12.50 or 12.50 USD" }[base(wrong.type)] ?? "a number, such as 12.50"}.`;
       draw();
     };
 
@@ -323,19 +333,23 @@
       const quoted = (actions, word) => actions.map(({ label }) => `"${label}"`).join(` ${word} `);
       const next = view.actions.filter((action) => action !== editor && action.name !== "cancel" && !action.blocked);
       const final = next.filter((action) => action.final);
-      note.textContent = waits ? waits.text : editing ? "" : dirty ? `Save your changes first${next.length ? `, then you can choose ${quoted(next, "or")}` : ""}.` : final.length ? `${quoted(final, "and")} can't be undone. Press and hold, or press twice.` : "";
+      // A button that is switched off says why, in its own tip and in the note.
+      const closed = view.actions.filter((action) => action !== editor && action.blocked);
+      const why = closed.length ? `${quoted(closed, "and")} ${closed.length > 1 ? "aren't" : "isn't"} possible as things stand.` : "";
+      for (const { button, action } of buttons) button.title = action !== editor && action.blocked ? "Not possible as things stand." : "";
+      note.textContent = waits ? waits.text : editing ? "" : dirty ? `Save your changes first${next.length ? `, then you can choose ${quoted(next, "or")}` : ""}.` : [final.length ? `${quoted(final, "and")} can't be undone. Press and hold, or press twice.` : "", why].filter(Boolean).join(" ");
       note.hidden = !note.textContent;
     };
 
     // The card shows what there is to read. The boxes only come when the person asks to edit.
     const editing = Boolean(editor) && held.editing === true;
-    const fields = view.fields.map((field) => (editing && edited.has(field.name) ? box({ ...edited.get(field.name), label: field.label }, textOf(edited.get(field.name)), (text) => ((held.edits[field.name] = text), settle()), "edit", field.value?.currency) : plain(field)));
+    const fields = view.fields.map((field) => (editing && edited.has(field.name) ? box({ ...edited.get(field.name), label: field.label }, textOf(edited.get(field.name)), (text) => ((held.edits[field.name] = text), settle()), "edit", currencyOf(edited.get(field.name))) : plain(field)));
     const onward = view.actions.filter((action) => action !== editor && action.name !== "cancel");
     const main = onward.find(({ final }) => final) ?? onward.find((action) => !action.fields.length || onward.length === 1) ?? null;
     // When filling something in is the only way on, the card shows those boxes at once.
     const form = onward.length === 1 && onward[0].fields.length ? onward[0] : null;
     const filled = (field) => held.more[field.name] ?? asInput(field.type, now.get(field.name));
-    const boxes = (action) => action.fields.map((field) => box(field, filled(field), (text) => (held.more[field.name] = text), "more", base(field.type) === "money" ? (now.get(field.name)?.currency ?? "EUR") : undefined));
+    const boxes = (action) => action.fields.map((field) => box(field, filled(field), (text) => (held.more[field.name] = text), "more", currencyOf(field)));
     // One choice out of a short list needs no button of its own. See `picks`.
     const quick = form && form.fields.length === 1 && base(form.fields[0].type) === "set" && form.fields[0].type.length <= MOST_CHIPS ? form : null;
     if (quick) fields.push(picks(quick.fields[0], (choice) => sendIt(quick, quick.fields, () => choice), "more", buttons, quick, say));

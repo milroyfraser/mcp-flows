@@ -61,7 +61,7 @@ A card opens for reading. Each fact is a label with its value under it. No box i
 | `boolean` | `Yes` or `No` |
 | `url` | A link, when it starts with `http://` or `https://`. The client opens it |
 
-A fact with no value is left out, and so is an empty one. So `to_fix: "text?"` takes no room when there is nothing to fix.
+A fact with no value is left out, and so is an empty one. So `to_fix: "text?"` takes no room when there is nothing to fix. It gets its box when the person edits.
 
 Everything from a run is set as text, never as HTML.
 
@@ -80,7 +80,7 @@ The card doesn't draw that action as its own button. It draws **Edit**. A press 
 
 The other buttons are gone while the person edits. Here is the reason. A press sends what was saved, not what is in the boxes. If **Publish** worked next to a changed box, the person would publish a text they can no longer see.
 
-A card has one such action at most: the first in `actions` that fits. A fact with no value isn't on the card, so it doesn't count. An action that asks for it [opens its own boxes](#buttons-that-ask-for-something) instead.
+A card has one such action at most: the first in `actions` that fits. A fact with no value yet counts as well: it takes no room while the person reads, and gets an empty box when they edit.
 
 ## Buttons that ask for something
 
@@ -145,7 +145,7 @@ The customer sees the prices and three tiles: Starter, Team and Business. A pres
 | `date` | The browser's date box |
 | `url` | One line |
 
-A money box takes `12.50` or `12,50`. It keeps the currency the value had. A new amount with no value before it is in EUR.
+A money box takes `12.50` or `12,50`. It keeps the currency the value had. A new amount is in the currency the card already shows, and in EUR on a card that shows none. To name another one, write its code after the amount: `12.50 USD`. Three letters that aren't a currency's code are refused.
 
 The card checks two things before it sends, and says what is wrong in a red line above the buttons:
 
@@ -162,7 +162,7 @@ Buttons stand in the order of `actions`. The words on them come from `labels`.
 
 **A person only gets the buttons their role may press.** The others are not drawn.
 
-**A button can be there and not work.** The server tries the rule on a button's line before it shows the card. If the rule says no, the button is drawn and can't be pressed. This only happens for a button that asks for nothing. A button that asks for something is judged when it is pressed.
+**A button can be there and not work.** The server tries the rule on a button's line before it shows the card. If the rule says no, the button is drawn and can't be pressed. A note under the buttons says so. This only happens for a button that asks for nothing. A button that asks for something is judged when it is pressed.
 
 The card doesn't say why a button doesn't work. So show the reason as a fact. The draft card does: `publish` has the rule `draftIsReady`, and `to_fix` says what is wrong.
 
@@ -227,5 +227,4 @@ After a press that worked, the card tells the model what happened, in words, whe
 - **No other time to hold or wait.** It is 0.6 seconds and 5 seconds on every card.
 - **No "why" on a button that doesn't work.** Show the reason as a fact.
 - **No more than one action that changes facts in place.**
-- **No choice of currency.** A money box keeps the currency it had, or uses EUR.
 - **No rules of its own.** A card that is wrong, or made by someone else, can't do more than the server allows.
