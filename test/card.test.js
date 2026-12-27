@@ -303,6 +303,8 @@ test("a card has no boxes: a choice that needs values gets them from the chat", 
 test("values proposed through the real server show on the card, and the press sends them", async () => {
   const { card, first, call } = await setUp();
   const { run, step } = first.structuredContent.view;
+  // The model is told how each value is written. "70 euros" is not 70.
+  assert.match(first.content[0].text, /change: Change \(needs amount: money, as \{ "cents": 7000, "currency": "EUR" \} for 70 euros, which you pass with flows_propose\)/);
   assert.deepEqual(card.asks(), [`"Reject" needs: Reason. Tell the assistant.`, `"Change" needs: Amount. Tell the assistant.`]);
   const proposed = await call({ name: "flows_propose", arguments: { run, step, action: "change", data: { amount: { cents: 8000, currency: "EUR" } } } });
   assert.match(proposed.content[0].text, /Proposed for change: \{"amount":\{"cents":8000,"currency":"EUR"\}\}/);
@@ -331,6 +333,17 @@ test("an empty proposed value is shown, a choice with only optional fields needs
   assert.deepEqual(["a", "b", "c"].map((word) => tiles.card.button(word).classes.has("proposed")), [false, true, false]);
   press(tiles.card, "c");
   assert.deepEqual(tiles.sent.map(({ data }) => data), [{ plan: "c" }]);
+});
+
+test("a part of what a choice needs is shown, and the button waits for the rest", async () => {
+  const fields = [{ name: "order_id", label: "Order", type: "string" }, { name: "amount", label: "Amount", type: "money" }, { name: "reason", label: "Why", type: "text" }];
+  const send = { name: "send", label: "Ask for this refund", fields, final: false, blocked: false };
+  const { card, sent } = await shown([], [send], { action: "send", fields: [{ ...fields[0], value: "1004" }], missing: [{ name: "amount", label: "Amount" }, { name: "reason", label: "Why" }] });
+  assert.match(card.text(), /Ask for this refund, with:Order1004/);
+  assert.equal(card.button("Ask for this refund").disabled, true);
+  assert.deepEqual(card.asks(), [`"Ask for this refund" still needs: Amount, Why. Tell the assistant.`]);
+  press(card, "Ask for this refund");
+  assert.deepEqual(sent, []);
 });
 
 test("a button that is switched off says why", async () => {
