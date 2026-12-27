@@ -6,6 +6,10 @@ import { FLOWS, REVISION } from "../src/extension.js";
 import { createEngine, defineFlow, loadFlow, openStore, walkFlow } from "../src/index.js";
 import { press } from "../src/engine.js";
 import { createMcp } from "../src/mcp.js";
+import { createWeb } from "../src/web.js";
+
+// The history of a run as the web page tells it to someone.
+const toldTo = async (engine, run, who) => JSON.parse((await createWeb({ engine })({ method: "GET", path: `/runs/${run.id}`, user: who })).text).history.map(({ text }) => text);
 
 const refund = await loadFlow(`${import.meta.dirname}/fixtures/refund`);
 const { always: _builtIn, ...rules } = refund.rules;
@@ -51,8 +55,14 @@ test("where the level is to ask, nobody can hand a run over", async () => {
     const { engine, start, namesFor, handOver } = setUp({ level });
     const run = await start();
     assert.deepEqual(namesFor(run, manager), ["approve", "reject", "change", "later"]);
-    assert.equal(engine.show(run.id, manager).view.handed_over, false);
+    assert.equal("handed_over" in engine.show(run.id, manager).view, false);
     await assert.rejects(handOver(run), { code: "not_allowed" });
+    // Here `hand_over` is a name like any other: the view has no such action.
+    await assert.rejects(press(engine, { run: run.id, step: run.step, action: "hand_over", code: engine.show(run.id, manager).code, user: manager }), { code: "no_action" });
+    await assert.rejects(press(engine, { run: run.id, step: run.step, action: "made_up", user: manager }), { code: "no_action" });
+    // No door says anything about handing over: not the engine's view, and so not the web page's.
+    const page = JSON.parse((await createWeb({ engine })({ method: "GET", path: `/runs/${run.id}`, user: manager })).text);
+    assert.equal(JSON.stringify(page).includes("hand"), false);
     assert.equal(engine.run(run.id).state, "review");
   }
 });
@@ -106,7 +116,21 @@ test("a handover lets a marked step pass once, so a change by someone else ends 
   assert.equal(waiting.handed_note, engine.history(run.id).find(({ name }) => name === "hand_over").id);
   const changed = await engine.act({ run: run.id, step: waiting.step, action: "change", data: { amount: eur(15000) }, code: engine.show(run.id, other).code, user: other });
   assert.deepEqual([changed.state, changed.handed_by, changed.handed_note], ["review", null, null]);
-  assert.equal(engine.history(run.id).findLast(({ kind }) => kind === "move").input.handover_ended, true);
+  assert.equal(engine.history(run.id).findLast(({ kind }) => kind === "move").input.handover_ended, "came_back");
+  // The history says why it ended. Nothing was forgotten, so it doesn't say that.
+  assert.equal((await toldTo(engine, changed, other)).at(-1), 'Went to "Approve the refund". The run no longer goes on without a person: it came back to a step the handover had let pass once.');
+  // A line from before the reason was kept only says that it ended. It reads the same.
+  const { store } = setUp();
+  const old = await setUp({ store }).start(50000);
+  store.note(old.id, { kind: "move", who: "bo", from_state: "review", to_state: "review", name: "change", input: { handover_ended: true } });
+  store.note(old.id, { kind: "move", who: "bo", from_state: "review", to_state: "review", name: "change", input: { forgot: ["review"], handover_ended: true } });
+  // A move that forgot steps, where the handover ended because the run came back: it says that.
+  store.note(old.id, { kind: "move", who: "bo", from_state: "review", to_state: "review", name: "change", input: { forgot: ["look_up"], handover_ended: "came_back" } });
+  const all = await toldTo(setUp({ store }).engine, old, other);
+  assert.match(all.at(-1), /no longer counts\. The run no longer goes on without a person: it came back to a step the handover had let pass once\.$/);
+  const lines = all.slice(0, -1);
+  assert.equal(lines.at(-2), 'Went to "Approve the refund". The run no longer goes on without a person: it came back to a step the handover had let pass once.');
+  assert.match(lines.at(-1), /no longer counts\. The run no longer goes on without a person: the handover covered what was forgotten\.$/);
   // ben sees the new amount, and may hand it over again.
   assert.equal((await handOver(changed)).state, "done");
 
@@ -227,7 +251,7 @@ test("on a run that wasn't handed over, a change is still not final", async () =
   assert.equal(changed.state, "review");
 });
 
-test("trying again on a handed-over run that is stuck at a marked step needs the view", async () => {
+test("a handed-over run that gets stuck is no longer handed over, so trying again leads to a person", async () => {
   const world = { time: Date.now() };
   const store = openStore({ environment: "sandbox", now: () => world.time });
   const engine = createEngine({ store, flows: [marked()], environment: { name: "sandbox", connections, level: "hand_over" }, now: () => world.time });
@@ -237,8 +261,50 @@ test("trying again on a handed-over run that is stuck at a marked step needs the
   await engine.tick();
   const stuck = engine.run(run.id);
   assert.deepEqual([stuck.state, stuck.stuck_at], ["needs_person", "review"]);
-  assert.equal(engine.show(run.id, operator).view.actions.find(({ name }) => name === "try_again").final, true);
-  await assert.rejects(engine.tryAgain({ run: run.id, step: stuck.step, user: operator }), { code: "needs_view" });
+  // A run that needs a person no longer goes on without one. The history says so.
+  assert.deepEqual([stuck.handed_by, stuck.handed_permissions, stuck.handed_note], [null, null, null]);
+  assert.equal(engine.history(run.id).findLast(({ kind }) => kind === "problem").input.handover_ended, "needs_person");
+  // The manager who handed over doesn't own the flow, so they don't read what went wrong.
+  // They are still told that their handover is over.
+  assert.equal((await toldTo(engine, stuck, manager)).at(-1), "Something went wrong at this step. The handover is over: the run needed a person.");
+  assert.match((await toldTo(engine, stuck, operator)).at(-1), / The handover is over: the run needed a person\.$/);
+  // So trying again can't lead to a pay-out by itself, and may come as text.
+  assert.equal(engine.show(run.id, operator).view.actions.find(({ name }) => name === "try_again").final, false);
+  const back = await engine.tryAgain({ run: run.id, step: stuck.step, user: operator });
+  assert.deepEqual([back.state, back.handed_by], ["review", null]);
+});
+
+test("the giver's try again doesn't keep a handover on an amount they never saw", async () => {
+  const store = openStore({ environment: "sandbox" });
+  const paid = [];
+  const engine = createEngine({ store, flows: [marked()], mostVisits: 3, environment: { name: "sandbox", connections: { ...connections, payments: { refund: (order) => (paid.push(order), { refund_id: "r-1" }) } }, level: "hand_over" } });
+  const bob = { id: "bob", permissions: ["refunds:approve"] };
+  const gil = { id: "gil", permissions: ["refunds:approve", "refunds:support"] };
+  const change = (run, cents, user) => engine.act({ run: run.id, step: run.step, action: "change", data: { amount: eur(cents) }, code: engine.show(run.id, user).code, user });
+  let run = await engine.start({ flow: "test.refund", version: "1.0.0", input: { order_id: "o-1", amount: eur(90000) }, user: clerk });
+  // Bob changes the amount twice, so the step is at its limit of visits.
+  run = await change(await change(run, 80000, bob), 70000, bob);
+  // Gil sees 700 euro, which is over the limit, and hands the run over. It waits.
+  run = await engine.handOver({ run: run.id, step: run.step, code: engine.show(run.id, gil).code, user: gil });
+  assert.deepEqual([run.state, run.handed_by], ["review", "gil"]);
+  // Bob makes it 150 euro. That is one visit too many, so the run needs a person.
+  run = await change(run, 15000, bob);
+  assert.deepEqual([run.state, run.handed_by, run.data.review.amount], ["needs_person", null, eur(15000)]);
+  assert.equal((await toldTo(engine, run, gil)).at(-1), "The run entered review more than 3 times. The handover is over: the run needed a person.");
+  // Gil's view shows the problem, and not the new amount. Their press brings the run back, and it waits.
+  run = await engine.tryAgain({ run: run.id, step: run.step, code: engine.show(run.id, gil).code, user: gil });
+  assert.deepEqual([run.state, run.handed_by, paid], ["review", null, []]);
+});
+
+test("a flow that starts at a marked step says nothing about a handover on its first move", async () => {
+  const manifest = structuredClone(marked().manifest);
+  manifest.start = "review";
+  // The look-up is still on the map, behind the time limit that leads back.
+  const flow = defineFlow(manifest, { ...refund, rules: { ...rules, underLimit: marked().rules.underLimit } });
+  const { engine, start } = setUp({ flow });
+  const run = await start();
+  assert.deepEqual([run.state, run.handed_by], ["review", null]);
+  assert.equal(engine.history(run.id).find(({ kind }) => kind === "move").input, null);
 });
 
 test("only the choices of the permissions that were given away are made", async () => {
@@ -268,7 +334,7 @@ test("a run that was handed over asks again where the level went back to ask", a
   // It doesn't say it is handed over there. What is final stays as the handover made it, because
   // the level may go back, and then a press without a proof would be the last one before a pay-out.
   const view = careful.engine.show(run.id, manager).view;
-  assert.deepEqual([view.handed_over, view.actions.find(({ name }) => name === "change").final], [false, true]);
+  assert.deepEqual([view.handed_over, view.actions.find(({ name }) => name === "change").final], [undefined, true]);
   await assert.rejects(careful.engine.act({ run: run.id, step: changed.step, action: "change", data: { amount: eur(14000) }, user: manager }), { code: "needs_view" });
 });
 
@@ -286,7 +352,9 @@ test("handing over can't be passed on as text, and both doors of MCP take it fro
   const answered = await ask("tools/call", { name: "flows_answer", arguments: { run: run.id, step: run.step, action: "hand_over" } });
   assert.equal(answered.structuredContent.refused, "needs_view");
   const step = await ask("flows/step", { run: run.id });
-  assert.equal(step.step.handedOver, false);
+  // A run that wasn't handed over says nothing about it.
+  assert.equal("handedOver" in step.step, false);
+  assert.equal("handed_over" in (await ask("tools/call", { name: "flows_open", arguments: { run: run.id } })).structuredContent.view, false);
   assert.equal((await ask("flows/act", { run: run.id, step: run.step, action: "hand_over" })).error.data.reason, "needs_view");
   const done = await ask("flows/act", { run: run.id, step: run.step, action: "hand_over", proof: step._meta[FLOWS].proof });
   assert.deepEqual([done.step.state, done.step.handedOver], ["done", true]);
