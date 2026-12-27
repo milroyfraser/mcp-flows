@@ -8,7 +8,7 @@
 //                      http://localhost:<port> by default
 //   FLOWS_PAYMENTS_SECRET  what payment events are signed with. Made on the first start if it isn't set
 //   FLOWS_CRM_SECRET       the same, for events about leads
-//   FLOWS_LONGEST_WAIT     such as 10s. Makes every wait that short, cards too, to try things out
+//   FLOWS_LONGEST_WAIT     such as 10s. Makes every wait that short, views too, to try things out
 //   FLOWS_LEVEL            ask (the default) or hand_over. With hand_over, a person can let a run go on
 //                          without them at the steps its flow marks for that. Only for the sandbox
 //
@@ -22,7 +22,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import { liveConnections } from "../connections/live.js";
 import { sandboxConnections } from "../connections/sandbox.js";
-import { readCard } from "./card.js";
+import { readView } from "./view.js";
 import { createEngine, startClock } from "./engine.js";
 import { createHttp } from "./http.js";
 import { createLogin, createUsers } from "./login.js";
@@ -80,7 +80,7 @@ const everyPermission = [...new Set(flows.flatMap(({ manifest, tools }) => [...(
 
 // The address has the port in it, and the port is only known once it listens.
 const login = {};
-const mcp = createMcp({ engine, page: readCard(), userOf: (context) => context.http.authInfo.extra.user, onProblem });
+const mcp = createMcp({ engine, page: readView(), userOf: (context) => context.http.authInfo.extra.user, onProblem });
 const web = createWeb({ engine, onProblem });
 const http = createHttp({ mcp, engine, web, login, onProblem });
 http.listen(port, "127.0.0.1", async () => {

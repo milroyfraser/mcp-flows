@@ -18,7 +18,7 @@ const MIGRATIONS = [
           workflow TEXT NOT NULL,
           version TEXT NOT NULL,
           state TEXT NOT NULL,
-          step INTEGER NOT NULL,        -- goes up with every move, so an old card can't act
+          step INTEGER NOT NULL,        -- goes up with every move, so an old view can't act
           data TEXT NOT NULL,           -- { input, <state>: what that state gave }
           visits TEXT NOT NULL,         -- how often the run entered each state
           working INTEGER NOT NULL,     -- 1 while a tool runs
@@ -51,7 +51,7 @@ const MIGRATIONS = [
         CREATE INDEX history_run ON history (run, id);
       `),
   },
-  // How an action came in: from a card, or as text passed on by a model.
+  // How an action came in: from a card, as a view was called then, or as text passed on by a model.
   { id: "2026-12-16-via", up: (db) => db.exec("ALTER TABLE history ADD COLUMN via TEXT CHECK (via IN ('card', 'text'))") },
   {
     id: "2026-12-16-published",
@@ -155,6 +155,19 @@ const MIGRATIONS = [
         ALTER TABLE candidates RENAME COLUMN decided_role TO decided_permission;
       `),
   },
+  // The word is view, not card, as in MCP Apps. A database from before keeps its history, and
+  // its key, so the views that are open keep working.
+  {
+    id: "2026-12-27-view",
+    up: (db) =>
+      db.exec(`
+        ALTER TABLE history RENAME COLUMN via TO via_before;
+        ALTER TABLE history ADD COLUMN via TEXT CHECK (via IN ('view', 'text'));
+        UPDATE history SET via = CASE via_before WHEN 'card' THEN 'view' ELSE via_before END;
+        ALTER TABLE history DROP COLUMN via_before;
+        UPDATE settings SET name = 'view_key' WHERE name = 'card_key';
+      `),
+  },
 ];
 
 const JSON_FIELDS = ["data", "visits", "input", "output", "limits", "answer", "permissions", "redirects", "about", "handed_permissions", "draft"];
@@ -175,9 +188,9 @@ export function openStore({ path = ":memory:", environment, now = Date.now }) {
     throw new Refusal(409, "wrong_environment", `This database belongs to the ${held} environment, not ${environment}.`);
   }
 
-  // Signs the codes on cards. It stays the same after a restart, so open cards keep working.
-  db.prepare("INSERT OR IGNORE INTO settings (name, value) VALUES ('card_key', ?)").run(randomBytes(32).toString("base64url"));
-  const cardKey = db.prepare("SELECT value FROM settings WHERE name = 'card_key'").get().value;
+  // Signs the codes on views. It stays the same after a restart, so open views keep working.
+  db.prepare("INSERT OR IGNORE INTO settings (name, value) VALUES ('view_key', ?)").run(randomBytes(32).toString("base64url"));
+  const viewKey = db.prepare("SELECT value FROM settings WHERE name = 'view_key'").get().value;
 
   const insert = (table, fields, verb = "INSERT") => {
     const row = written(fields);
@@ -187,7 +200,7 @@ export function openStore({ path = ":memory:", environment, now = Date.now }) {
 
   return {
     environment,
-    cardKey,
+    viewKey,
     // All of it is kept, or none of it.
     together(work) {
       db.exec("BEGIN IMMEDIATE");
