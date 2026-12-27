@@ -81,7 +81,7 @@ test("the names in `unique` must arrive together", () => {
   };
   assert.equal(problemsOf(["order_id"]), "");
   assert.equal(problemsOf(["reason"]), "");
-  assert.match(problemsOf(["order_id", "reason"]), /must all be fields of the flow's input, or all of one action of a card/);
+  assert.match(problemsOf(["order_id", "reason"]), /must all be fields of the flow's input, or all of one action of a view/);
   assert.match(problemsOf(["nothing"]), /must all be fields/);
   assert.match(problemsOf("order_id"), /unique must be a list of field names/);
   assert.match(problemsOf(["order_id", "order_id"]), /each once/);
@@ -120,8 +120,11 @@ test("the refund example takes the order at the start, so a second ask opens the
   const begin = (input) => engine.start({ flow: "refund.request", version: "1.0.0", input, user: clerk });
 
   const first = await begin({ order_id: "1004" });
-  // The card shows the order, and a proposal for the rest takes it over.
-  assert.deepEqual(engine.show(first.id, clerk).view.fields.map(({ name, value }) => [name, value]), [["order_id", "1004"]]);
+  // The view shows the order, and a proposal for the rest takes it over.
+  const shown = engine.show(first.id, clerk).view;
+  assert.deepEqual(shown.fields.filter(({ value }) => value !== undefined).map(({ name, value }) => [name, value]), [["order_id", "1004"]]);
+  // So the order isn't one of the things the choice still needs.
+  assert.deepEqual(shown.actions.find(({ name }) => name === "send").needs, ["amount", "reason"]);
   engine.propose({ run: first.id, step: first.step, action: "send", data: { amount: eur(7000) }, user: clerk });
   const { draft } = engine.show(first.id, clerk).view;
   assert.deepEqual([draft.fields.map(({ name }) => name), draft.missing.map(({ name }) => name)], [["order_id", "amount"], ["reason"]]);
