@@ -2,7 +2,7 @@
 // No Ollama and no network: the flow's own model step is played by test/tools/pretend-ollama.js.
 
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { afterEach, beforeEach, test } from "node:test";
 import { pretendOllama } from "../../../test/tools/pretend-ollama.js";
 import { createChat } from "../server/chat.js";
 import { createFlows } from "../server/flows.js";
@@ -10,11 +10,12 @@ import { createFlows } from "../server/flows.js";
 const CODE = "mcp-flows/code";
 let pretend;
 let flows;
-before(async () => {
+// Each test gets its own engine: a person can't have two open refund requests for one order.
+beforeEach(async () => {
   pretend = await pretendOllama({ answer: () => ({ kind: "damaged" }) });
   flows = await createFlows({ ollama: pretend.address, onProblem: () => {} });
 });
-after(() => (flows.close(), pretend.close()));
+afterEach(() => (flows.close(), pretend.close()));
 
 // A model that gives one scripted answer for each step. A step may be a function of the messages so far.
 const scripted = (steps) => {
