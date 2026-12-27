@@ -11,7 +11,7 @@ import { createMcpHandler, fromJsonSchema, McpServer } from "@modelcontextprotoc
 import { press as pressOn } from "./engine.js";
 import { flowsExtension, flowsOf, refusalFor } from "./extension.js";
 import { newestOf } from "./manifest.js";
-import { limitExceptions } from "./map.js";
+import { firstChoices, limitExceptions } from "./map.js";
 import { Refusal } from "./refusal.js";
 import { jsonSchemaOf } from "./shape.js";
 
@@ -49,25 +49,29 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
 
   // A client that names the flows extension but doesn't say it keeps the proof from the model
   // gets no proof here either. See section 3 of spec/flows.md.
-  function shown(id, user, context, already = false) {
+  // `unused` says why values that came with a start were not proposed on the open run.
+  function shown(id, user, context, already = false, unused = null) {
     const said = flowsOf(context);
     const { view, code } = engine.show(id, user);
     const typed = (fields) => fields.map(({ name: field, type }) => (Array.isArray(type) ? `${field}: ${type.join(" or ")}` : `${field}: ${formOf(type)}`)).join(", ");
     const choices = view.actions.map(({ name, label, fields, needs, has = [], final, blocked }) => {
       // Only what nobody has given yet is needed. What the step already has can be changed, and
       // a field that may stay empty is only offered.
-      const missing = fields.filter(({ name: field }) => !needs || needs.includes(field));
-      const there = fields.filter((field) => !missing.includes(field) && has.includes(field.name));
-      const free = fields.filter((field) => !missing.includes(field) && !there.includes(field));
-      const notes = [missing.length && `needs ${typed(missing)}, which you pass with flows_propose`, there.length && `already has ${typed(there)}, which flows_propose can change`, free.length && `can take ${typed(free)}, with flows_propose`, final && "only on the view", blocked && "not possible now"].filter(Boolean);
+      // What is proposed for this choice already isn't asked for again.
+      const drafted = view.draft?.action === name ? view.draft.fields.map(({ name: field }) => field) : [];
+      const offered = fields.filter((field) => drafted.includes(field.name));
+      const missing = fields.filter(({ name: field }) => (!needs || needs.includes(field)) && !drafted.includes(field));
+      const there = fields.filter((field) => !missing.includes(field) && !offered.includes(field) && has.includes(field.name));
+      const free = fields.filter((field) => !missing.includes(field) && !offered.includes(field) && !there.includes(field));
+      const notes = [offered.length && `${offered.map(({ name: field }) => field).join(", ")} already proposed, so don't propose ${offered.length > 1 ? "them" : "it"} again`, missing.length && `needs ${typed(missing)}, which you pass with flows_propose`, there.length && `already has ${typed(there)}, which flows_propose can change`, free.length && `can take ${typed(free)}, with flows_propose`, final && "only on the view", blocked && "not possible now"].filter(Boolean);
       return `- ${name}: ${label}${notes.length ? ` (${notes.join("; ")})` : ""}`;
     });
-    const proposed = view.draft && `Proposed for ${view.draft.action}: ${JSON.stringify(Object.fromEntries(view.draft.fields.map(({ name, value }) => [name, value])))}. The view shows this, so don't repeat the values in your answer. ${view.draft.missing.length ? `Still needed: ${view.draft.missing.map(({ name }) => name).join(", ")}. Ask the person, then propose those too.` : "The person confirms it there."}`;
+    const proposed = view.draft && `Proposed for ${view.draft.action}: ${JSON.stringify(Object.fromEntries(view.draft.fields.map(({ name, value }) => [name, value])))}. The view shows this, so don't repeat the values in your answer. ${view.draft.missing.length ? `Still needed: ${view.draft.missing.map(({ name }) => name).join(", ")}. Ask the person, then propose those too.` : "Nothing is chosen yet: the person confirms it with their own press there."}`;
     // The step's title is a question to the person the run waits for. For anyone else it would
     // read as their own, so they get who the run waits for, which is all their `text` says.
     const theirs = view.group !== "for_you" && view.status === "waiting";
     const waits = view.waits_for_words.length ? `waits for someone who may ${view.waits_for_words.join(" or ")}` : "waiting";
-    const words = [already && "The person already has an open run for this. No new one was started: this is the open one, where it was left. Tell them so.", theirs ? `${view.flow}: ${waits}.` : `${view.flow}: ${view.title}`, (!theirs || !view.waits_for_words.length) && view.text, choices.length && `The person can choose:\n${choices.join("\n")}\nWait for them. Don't choose for them.`, proposed, "A view that is drawn shows all of this, also when the person only asked what is happening. Say in one line where the run stands and what they can do next. Never restate a value the view shows.", `Run ${view.run}, step ${view.step}.`];
+    const words = [already && "The person already has an open run for this. No new one was started: this is the open one, where it was left. Tell them so.", unused && `The values you passed were not proposed on it: ${unused}`, theirs ? `${view.flow}: ${waits}.` : `${view.flow}: ${view.title}`, (!theirs || !view.waits_for_words.length) && view.text, choices.length && `The person can choose:\n${choices.join("\n")}\nWait for them. Don't choose for them.`, proposed, "A view that is drawn shows all of this, also when the person only asked what is happening. Say in one line where the run stands and what they can do next. Never restate a value the view shows.", `Run ${view.run}, step ${view.step}.`];
     return { content: [{ type: "text", text: words.filter(Boolean).join("\n\n") }, inText({ view })], structuredContent: { view }, ...(said && said.proof !== true ? {} : { _meta: { [CODE]: code } }) };
   }
 
@@ -108,19 +112,28 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
     for (const definition of offered.filter(({ manifest }) => manifest.starts.some((permission) => permissions.includes(permission)))) {
       const { flow, version, title, description, input } = definition.manifest;
       const tools = Object.values(definition.tools);
+      // A flow that starts at a person's step takes what the person already said for it in the
+      // same call, under `propose` and the choice's name. So the start input and a choice can
+      // have a field of the same name. A flow whose own input has `propose` doesn't get this.
+      const first = Object.hasOwn(input, "propose") ? null : firstChoices(definition, permissions);
+      const schema = jsonSchemaOf(input);
+      if (first) schema.properties.propose = { type: "object", description: "What the person already said for one choice of the first step. Give one choice, with only the values they said.", properties: Object.fromEntries(Object.entries(first).map(([name, shape]) => [name, { ...jsonSchemaOf(shape), required: [] }])), additionalProperties: false, maxProperties: 1 };
       server.registerTool(
         toolNameOf(flow),
         {
           title,
-          description,
-          inputSchema: fromJsonSchema(jsonSchemaOf(input)),
+          description: first ? `${description} Pass the values the person already gave for the first step in \`propose\`, in this same call, and don't call flows_propose after it.` : description,
+          inputSchema: fromJsonSchema(schema),
           // Starting one changes nothing that can't be undone, unless the file has an automatic way there.
           annotations: { readOnlyHint: false, destructiveHint: limitExceptions(definition).length > 0, idempotentHint: false, openWorldHint: tools.some(({ labels }) => labels.openWorldHint) },
           _meta: ui,
         },
         answer(async (given, user, context) => {
-          const run = await engine.start({ flow, version, input: given, user });
-          return shown(run.id, user, context, run.already === true);
+          const { propose: offered, ...rest } = given;
+          // A choice with no values is no proposal.
+          const [action, data] = first ? (Object.entries(offered ?? {}).find(([, values]) => Object.keys(values ?? {}).length) ?? []) : [];
+          const run = await engine.start(first ? { flow, version, input: rest, user, ...(action ? { propose: { action, data } } : {}) } : { flow, version, input: given, user });
+          return shown(run.id, user, context, run.already === true, run.proposed === false ? run.why : null);
         }),
       );
     }
