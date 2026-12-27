@@ -49,10 +49,10 @@ Make a folder `flows/day-off`, with this in `flow.json`. It holds the steps, the
     "refused": { "type": "end", "title": "Not this day" }
   },
   "lines": [
-    { "from": "check_day", "to": "approved", "who": "system", "rule": "isWeekend" },
-    { "from": "check_day", "to": "review", "who": "system", "rule": "always" },
-    { "from": "review", "to": "approved", "who": "days_off:approve", "action": "approve" },
-    { "from": "review", "to": "refused", "who": "days_off:approve", "action": "refuse" }
+    { "from": "check_day", "to": "approved", "rule": "isWeekend" },
+    { "from": "check_day", "to": "review", "rule": "always" },
+    { "from": "review", "to": "approved", "permission": "days_off:approve", "action": "approve" },
+    { "from": "review", "to": "refused", "permission": "days_off:approve", "action": "refuse" }
   ]
 }
 ```
