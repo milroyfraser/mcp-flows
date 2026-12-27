@@ -284,7 +284,7 @@ The engine has both, and has them as tools too (see [The tool form](#the-tool-fo
 
 - `step` goes up by one at every move. An action names the step it was made for.
 - A field with no `value` is a fact the step shows that has nothing in it yet. A client leaves it out when it shows the step.
-- `draft` is `null`, or the values proposed for one of the step's actions: `{ "action": "change", "fields": [ … ] }`, with fields in the same form as the step's own. See [Values come from the conversation](#values-come-from-the-conversation).
+- `draft` is `null`, or the values proposed for one of the step's actions: `{ "action": "change", "fields": [ … ], "missing": [ { "name": "amount", "label": "Amount" } ] }`. `fields` are in the same form as the step's own. `missing` names the fields the action still needs, and is empty when it can be taken. See [Values come from the conversation](#values-come-from-the-conversation).
 - `status` is `working`, `waiting`, `needs_person` or `ended`.
 - A step is made for one person. `actions` holds only what that person may do now, by their roles. Another person may see other actions for the same run.
 - `final` is worked out by the server from the map. An action is final when one of its lines leads to a state from which a tool that can't be undone can be reached by `system` lines and timeouts alone. On a run that was handed over, the steps that go on without a person count as such lines too, so more actions are final there. That stays so when the server's level goes back to asking.
@@ -326,9 +326,9 @@ There are two ways to send a choice:
 A step's screen has no boxes to type in. A flow runs inside a conversation, so what an action needs is taken from what the person said:
 
 1. The model proposes the values for one action of the step. This moves nothing.
-2. The server checks them against the action's fields and keeps them with the run. A value that isn't given stays as the step shows it.
+2. The server checks each value against its field and keeps them with the run. A value that isn't given stays as the step shows it. A part is kept too: the step then names what is still `missing`.
 3. The step then carries them in `draft`. The client shows them as labels and values, next to that action.
-4. The person presses the action. The client sends `flows/act` with exactly the values it showed.
+4. Once nothing is missing, the person presses the action. The client sends `flows/act` with exactly the values it showed.
 
 - A server MUST treat a proposal as no choice at all. Only `flows/act` moves a run.
 - A proposal MUST be for the run's step now. It MUST be gone once the run moves. A run holds one proposal: a new one for the same action adds to the last, and one for another action takes its place.
