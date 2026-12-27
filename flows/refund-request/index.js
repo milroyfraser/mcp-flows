@@ -119,7 +119,8 @@ export const rules = {
 
 export const cards = {
   request: {
-    shows: {},
+    // The order, when the person gave it as they started.
+    shows: { order_id: "string?" },
     actions: { send: { order_id: "string", amount: "money", reason: "text" } },
     labels: { order_id: "Order", reason: "Why, in their own words", send: "Ask for this refund" },
     text: () => "Which order, how much should be paid back, and why?",

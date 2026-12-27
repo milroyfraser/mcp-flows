@@ -113,3 +113,22 @@ test("two people's runs never clash, whatever the value", async () => {
   await reject(mine, manager);
   await reject(theirs, manager);
 });
+
+test("the refund example takes the order at the start, so a second ask opens the run that is there", async () => {
+  const request = await loadFlow(`${import.meta.dirname}/../flows/refund-request`);
+  const engine = createEngine({ store: openStore({ environment: "sandbox" }), flows: [request], environment: { name: "sandbox", connections: { orders: {}, payments: {} } } });
+  const begin = (input) => engine.start({ flow: "refund.request", version: "1.0.0", input, user: clerk });
+
+  const first = await begin({ order_id: "1004" });
+  // The card shows the order, and a proposal for the rest takes it over.
+  assert.deepEqual(engine.show(first.id, clerk).view.fields.map(({ name, value }) => [name, value]), [["order_id", "1004"]]);
+  engine.propose({ run: first.id, step: first.step, action: "send", data: { amount: eur(7000) }, user: clerk });
+  const { draft } = engine.show(first.id, clerk).view;
+  assert.deepEqual([draft.fields.map(({ name }) => name), draft.missing.map(({ name }) => name)], [["order_id", "amount"], ["reason"]]);
+
+  // The same ask again: no new run, and no refusal.
+  const again = await begin({ order_id: "1004" });
+  assert.deepEqual([again.id, again.already], [first.id, true]);
+  // Without an order the start can't know, as before.
+  assert.notEqual((await begin({})).id, first.id);
+});

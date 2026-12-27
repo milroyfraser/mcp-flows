@@ -3,14 +3,14 @@
   "flow": "refund.request",
   "version": "1.0.0",
   "title": "Ask for a refund",
-  "description": "Asks for a refund of an order. The person fills in the order, the amount and the reason on a card, in their own words. A small refund with a simple reason is paid at once. A manager decides about every other one.",
-  "input": {},
+  "description": "Asks for a refund of an order. The person says which order, how much and why, in their own words. Pass the order at the start when they name it. A small refund with a simple reason is paid at once. A manager decides about every other one.",
+  "input": { "order_id": "string?" },
   "starts": ["clerk"],
   "unique": ["order_id"],
   "owner": "support",
   "start": "request",
   "states": {
-    "request": { "type": "wait", "title": "What should be refunded?", "card": "request", "time_limit": "1d", "on_timeout": "stopped" },
+    "request": { "type": "wait", "title": "What should be refunded?", "card": "request", "takes": { "order_id": "input.order_id" }, "time_limit": "1d", "on_timeout": "stopped" },
     "look_up": { "type": "work", "title": "Look up the order", "tool": "refund.check", "takes": { "order_id": "request.order_id", "amount": "request.amount" } },
     "sort_reason": { "type": "work", "title": "Read the reason", "tool": "reason.sort", "takes": { "reason": "request.reason" } },
     "review": {
