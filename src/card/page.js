@@ -255,7 +255,7 @@
     // When choosing one thing is the only way on, the choices themselves are pressed. See `picks`.
     const quick = onward.length === 1 && onward[0].fields.length === 1 && base(onward[0].fields[0].type) === "set" && onward[0].fields[0].type.length <= MOST_CHIPS ? onward[0] : null;
     // A choice whose fields may all be left out needs nothing first.
-    const ready = (action) => action.fields.every(({ type }) => typeof type === "string" && type.endsWith("?")) || action === quick || action === proposed;
+    const ready = (action) => action.fields.every(({ type }) => typeof type === "string" && type.endsWith("?")) || action === quick || (action === proposed && !draft.missing?.length);
 
     const buttons = [];
     const note = make("p", { class: "note" });
@@ -281,7 +281,7 @@
     };
 
     const fields = view.fields.map(plain);
-    const main = (proposed !== quick && proposed) || onward.find(({ final }) => final) || onward.find((action) => !action.fields.length || onward.length === 1) || null;
+    const main = (proposed !== quick && proposed && ready(proposed) && proposed) || onward.find(({ final }) => final) || onward.find((action) => !action.fields.length || onward.length === 1) || null;
     if (quick) fields.push(picks(quick.fields[0], (choice) => press(quick, { [quick.fields[0].name]: choice }), "more", buttons, quick, say, proposed === quick ? draft.fields[0]?.value : undefined));
     const row = view.actions
       .filter((action) => action !== quick)
@@ -294,7 +294,7 @@
         return button;
       });
     // A choice that still needs something says what, one line each. It comes through the chat.
-    const asks = view.actions.filter((action) => !action.blocked && !ready(action)).map((action) => make("p", { class: "note ask", text: `"${action.label}" needs: ${action.fields.map(({ label }) => label).join(", ")}. Tell the assistant.` }));
+    const asks = view.actions.filter((action) => !action.blocked && !ready(action)).map((action) => make("p", { class: "note ask", text: `"${action.label}" ${action === proposed ? "still needs" : "needs"}: ${(action === proposed ? draft.missing : action.fields).map(({ label }) => label).join(", ")}. Tell the assistant.` }));
     // What was proposed in the chat, under the name of the choice it is for.
     const more = proposed && proposed !== quick ? make("div", { class: "more" }, make("p", { class: "label", text: `${proposed.label}, with:` }), make("div", { class: "fields" }, ...draft.fields.map((field) => plain(field) ?? make("div", { class: "field" }, make("span", { class: "label", text: field.label }), make("p", { class: "value", text: "(empty)" }))))) : null;
 

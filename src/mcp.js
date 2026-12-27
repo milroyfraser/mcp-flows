@@ -26,6 +26,10 @@ const VERSION = "0.1.0";
 const MOST_RUNS = 50;
 const GROUPS = { for_you: "Waits for you", started: "Started by you", acted: "You acted on", finished: "Finished", watching: "Watching" };
 
+// How a value of a type is written, for the model. Money is the one it gets wrong by itself:
+// "70 euros" is not 70.
+const formOf = (type) => (type.replace("?", "") === "money" ? `money, as { "cents": 7000, "currency": "EUR" } for 70 euros` : type.replace("?", "")) + (type.endsWith("?") ? ", may be left out" : "");
+
 export const toolNameOf = (flow) => `start_${flow.replaceAll(/[.-]/g, "_")}`;
 
 // `page` is the card's HTML. `userOf` gives the person behind a request, from what the tool was called with.
@@ -41,10 +45,10 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
     const said = flowsOf(context);
     const { view, code } = engine.show(id, user);
     const choices = view.actions.map(({ name, label, fields, final, blocked }) => {
-      const notes = [fields.length && `needs ${fields.map(({ name: field, type }) => (Array.isArray(type) ? `${field}: ${type.join(" or ")}` : field)).join(", ")}, which you pass with flows_propose`, final && "only on the card", blocked && "not possible now"].filter(Boolean);
+      const notes = [fields.length && `needs ${fields.map(({ name: field, type }) => (Array.isArray(type) ? `${field}: ${type.join(" or ")}` : `${field}: ${formOf(type)}`)).join(", ")}, which you pass with flows_propose`, final && "only on the card", blocked && "not possible now"].filter(Boolean);
       return `- ${name}: ${label}${notes.length ? ` (${notes.join("; ")})` : ""}`;
     });
-    const proposed = view.draft && `Proposed for ${view.draft.action}: ${JSON.stringify(Object.fromEntries(view.draft.fields.map(({ name, value }) => [name, value])))}. The card shows this. The person confirms it there.`;
+    const proposed = view.draft && `Proposed for ${view.draft.action}: ${JSON.stringify(Object.fromEntries(view.draft.fields.map(({ name, value }) => [name, value])))}. The card shows this. ${view.draft.missing.length ? `Still needed: ${view.draft.missing.map(({ name }) => name).join(", ")}. Ask the person, then propose those too.` : "The person confirms it there."}`;
     const words = [`${view.flow}: ${view.title}`, view.text, choices.length && `The person can choose:\n${choices.join("\n")}\nWait for them. Don't choose for them.`, proposed, `Run ${view.run}, step ${view.step}.`];
     return { content: [{ type: "text", text: words.filter(Boolean).join("\n\n") }], structuredContent: { view }, ...(said && said.proof !== true ? {} : { _meta: { [CODE]: code } }) };
   }
@@ -132,7 +136,7 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
       "flows_propose",
       {
         title: "Propose values for a choice",
-        description: "Passes on the values the person gave in the chat for one choice of a card, such as a reason or a new amount. It chooses nothing: the card shows the values, and the person confirms them there. A value you leave out stays as the card shows it. Only pass what the person said.",
+        description: "Passes on the values the person gave in the chat for one choice of a card, such as a reason or a new amount. It chooses nothing: the card shows the values, and the person confirms them there. A value you leave out stays as the card shows it, so pass what you have and add the rest when the person says it. Only pass what the person said.",
         inputSchema: fromJsonSchema({ type: "object", properties: RUN, required: ["run", "step", "action", "data"], additionalProperties: false }),
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         _meta: ui,
