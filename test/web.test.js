@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createHttp } from "../src/http.js";
-import { createEngine, createMcp, createWeb, loadFlow, openStore } from "../src/index.js";
+import { createEngine, createMcp, createWeb, defineFlow, loadFlow, openStore } from "../src/index.js";
 import { readPage } from "../src/web.js";
 import { form, letIn, saidBy } from "./tools/sign-in.js";
 
@@ -19,7 +19,7 @@ async function setUp(t, { pay = () => ({ refund_id: "r-1" }), who = user } = {})
   let time = Date.parse("2026-12-20T10:00:00Z");
   const connections = { database: { find: () => ({ known: true }) }, payments: { refund: (input) => (paid.push(input), pay()) } };
   const engine = createEngine({ store: openStore({ environment: "sandbox" }), flows: [refund], environment: { name: "sandbox", connections }, now: () => time });
-  const mcp = createMcp({ engine, page: "<p>card</p>", userOf: () => who });
+  const mcp = createMcp({ engine, page: "<p>view</p>", userOf: () => who });
   const web = createWeb({ engine, onProblem: (problem) => problems.push(problem) });
   const http = createHttp({ mcp, web, login: letIn(who) });
   await new Promise((done) => http.listen(0, "127.0.0.1", done));
@@ -38,11 +38,11 @@ async function setUp(t, { pay = () => ({ refund_id: "r-1" }), who = user } = {})
   return { engine, paid, problems, base, door, get, post, start, later: (ms) => (time += ms) };
 }
 
-test("the page and the card may only run their own scripts", async (t) => {
+test("the page and the view may only run their own scripts", async (t) => {
   const { door } = await setUp(t);
   const marks = (html, tag) => [...html.matchAll(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, "g"))].map(([, text]) => `'sha256-${createHash("sha256").update(text).digest("base64")}'`);
   const pages = [];
-  for (const path of ["", "/", "/card"]) {
+  for (const path of ["", "/", "/view"]) {
     const response = await fetch(door + path);
     assert.equal(response.status, 200);
     assert.match(response.headers.get("content-type"), /^text\/html/);
@@ -51,7 +51,7 @@ test("the page and the card may only run their own scripts", async (t) => {
     pages.push([await response.text(), response.headers.get("content-security-policy")]);
   }
   assert.equal(pages[0][0], readPage());
-  // The card's frame is filled by the page, so the page's rules must let the card's script run.
+  // The view's frame is filled by the page, so the page's rules must let the view's script run.
   for (const [, policy] of pages) {
     for (const [html] of pages) for (const tag of ["script", "style"]) for (const mark of marks(html, tag)) assert.ok(policy.includes(mark));
     assert.match(policy, /^default-src 'none';/);
@@ -83,7 +83,7 @@ test("nobody gets in without being signed in", async (t) => {
     assert.equal(response.status, 303);
     assert.equal(response.headers.get("location"), "/flows/sign-in");
   }
-  for (const [path, method] of [["/flows/runs", "GET"], ["/flows/card", "GET"], ["/flows/runs/x", "POST"], ["/flows", "POST"], ["/flowsx", "GET"]]) {
+  for (const [path, method] of [["/flows/runs", "GET"], ["/flows/view", "GET"], ["/flows/runs/x", "POST"], ["/flows", "POST"], ["/flowsx", "GET"]]) {
     const response = await fetch(base + path, { method, redirect: "manual" });
     assert.equal(response.status, path === "/flowsx" ? 404 : 401, path);
     if (response.status === 401) assert.equal((await response.json()).refused, "signed_out");
@@ -159,7 +159,7 @@ test("a person sees only their own runs and the ones that wait for them", async 
   assert.deepEqual(await groups(operator), [["watching", ["refunds:approve"], ["approve a refund"]]]);
   assert.deepEqual((await ask(operator, "GET", `/runs/${id}`)).view.fields, []);
   // A press by them is refused, and the refusal says nothing of the run. It does show that the
-  // run exists, to someone who already holds its ID: a person with an old card needs to be told
+  // run exists, to someone who already holds its ID: a person with an old view needs to be told
   // why it no longer works.
   for (const sent of [{ step: started.view.step, action: "approve", code: "guess" }, { step: 0, action: "approve" }, { step: started.view.step, action: "nope" }, { step: 0, action: "cancel" }, { step: 0, action: "try_again" }]) {
     assert.deepEqual(await ask(other, "POST", `/runs/${id}`, sent), { status: 403, refused: "not_allowed", message: "You can't do this here." });
@@ -170,10 +170,10 @@ test("a person sees only their own runs and the ones that wait for them", async 
   assert.deepEqual(await ask(other, "GET", "/runs/no-such-run"), { status: 404, refused: "no_run", message: "There's no such run." });
 
   // The manager sees the step and presses. The run has left them, and they can still look back at it.
-  const card = await ask(manager, "GET", `/runs/${id}`);
-  assert.equal(card.view.text, "Refund 90.00 EUR for order o-1?");
-  assert.ok(card.history.some((entry) => "input" in entry));
-  const pressed = await ask(manager, "POST", `/runs/${id}`, { step: card.view.step, action: "approve", code: card.code });
+  const opened = await ask(manager, "GET", `/runs/${id}`);
+  assert.equal(opened.view.text, "Refund 90.00 EUR for order o-1?");
+  assert.ok(opened.history.some((entry) => "input" in entry));
+  const pressed = await ask(manager, "POST", `/runs/${id}`, { step: opened.view.step, action: "approve", code: opened.code });
   assert.deepEqual([pressed.status, pressed.view.group, pressed.view.status], [200, "acted", "ended"]);
   assert.deepEqual(await groups(manager), [["acted", [], []]]);
   const looked = await ask(manager, "GET", `/runs/${id}`);
@@ -200,8 +200,8 @@ test("what went wrong at a step is told to the owner, not to the people who watc
   const manager = { id: "ben", permissions: ["refunds:approve"] };
   const operator = { id: "kim", permissions: ["refunds:support"] };
   const { view } = await ask(clerk, "POST", "/flows/test.refund", { input: { order_id: "o-1", amount: { cents: 9000, currency: "EUR" } } });
-  const card = await ask(manager, "GET", `/runs/${view.run}`);
-  const pressed = await ask(manager, "POST", `/runs/${view.run}`, { step: card.view.step, action: "approve", code: card.code });
+  const opened = await ask(manager, "GET", `/runs/${view.run}`);
+  const pressed = await ask(manager, "POST", `/runs/${view.run}`, { step: opened.view.step, action: "approve", code: opened.code });
   assert.deepEqual([pressed.view.state, pressed.view.group, pressed.view.problem], ["needs_person", "acted", null]);
 
   // The manager who pressed and the clerk who started it learn that it's stuck, and not why.
@@ -240,7 +240,7 @@ test("a person's list shows what waits for them first, then the rest, newest fir
   );
   assert.deepEqual(runs.map(({ group }) => group), ["for_you", "finished"]);
   assert.ok(runs[1].ended_at && runs[0].ended_at === null);
-  // The card's code is never in the list.
+  // The view's code is never in the list.
   assert.ok(!JSON.stringify(runs).includes(first.code));
 
   // A run that can't be shown is still listed.
@@ -249,7 +249,7 @@ test("a person's list shows what waits for them first, then the rest, newest fir
   assert.equal((await get("/runs")).runs[0].status, "unknown");
 });
 
-test("a run opens with its card and its history, and a press moves it", async (t) => {
+test("a run opens with its view and its history, and a press moves it", async (t) => {
   const { get, post, start, paid } = await setUp(t);
   const { view, code } = await start();
   const opened = await get(`/runs/${view.run}`);
@@ -269,17 +269,18 @@ test("a run opens with its card and its history, and a press moves it", async (t
   const changed = await post(`/runs/${view.run}`, { step: view.step, action: "change", data: { amount: { cents: 8000, currency: "EUR" } }, code });
   assert.equal(changed.status, 200);
   assert.notEqual(changed.code, code);
-  // The card from before the change no longer works.
+  // The view from before the change no longer works.
   const old = await post(`/runs/${view.run}`, { step: view.step, action: "approve", code });
   assert.equal(old.status, 409);
-  assert.equal(old.refused, "outdated_card");
+  assert.equal(old.refused, "outdated_view");
 
   const done = await post(`/runs/${view.run}`, { step: changed.view.step, action: "approve", code: changed.code });
   assert.equal(done.view.status, "ended");
   assert.deepEqual(paid, [{ order_id: "o-1", amount: { cents: 8000, currency: "EUR" } }]);
   assert.deepEqual(
     done.history.slice(4).map(({ text }) => text),
-    ['ana chose "change", on the card.', 'Went to "Approve the refund".', 'ana chose "approve", on the card.', 'Went to "Pay it back".', "payments.refund did its work.", 'Went to "Refunded".'],
+    // A choice is named by the words on its button, not by its name in the file.
+    ['ana chose "Change", on the view.', 'Went to "Approve the refund".', 'ana chose "Approve", on the view.', 'Went to "Pay it back".', "payments.refund did its work.", 'Went to "Refunded".'],
   );
 });
 
@@ -289,7 +290,7 @@ test("a press that can't be undone needs the code the page was given", async (t)
   for (const code of [undefined, "", "guess"]) {
     const refused = await post(`/runs/${view.run}`, { step: view.step, action: "approve", code });
     assert.equal(refused.status, 403);
-    assert.equal(refused.refused, "needs_card");
+    assert.equal(refused.refused, "needs_view");
   }
   assert.equal(paid.length, 0);
   assert.equal((await post(`/runs/${view.run}`, { step: view.step, action: "nope" })).refused, "no_action");
@@ -373,4 +374,21 @@ test("the program's web page lets the first user in with their key, and nobody e
     child.kill("SIGTERM");
     assert.equal(await ended, 0);
   }
+});
+
+test("a choice named like something every object has gets its own words, not that thing", async () => {
+  const manifest = structuredClone(refund.manifest);
+  manifest.lines.push({ from: "review", to: "rejected", who: "refunds:approve", action: "constructor" });
+  const views = { approval: { ...refund.views.approval, actions: { ...refund.views.approval.actions, constructor: {} }, labels: { approve: "Yes" } } };
+  const { always: _builtIn, ...rules } = refund.rules;
+  const flow = defineFlow(manifest, { tools: refund.tools, views, rules });
+  const connections = { database: { find: () => ({ known: true }) }, payments: { refund: () => ({ refund_id: "r-1" }) } };
+  const engine = createEngine({ store: openStore({ environment: "sandbox" }), flows: [flow], environment: { name: "sandbox", connections } });
+  const web = createWeb({ engine });
+  const ask = async (method, path, body) => JSON.parse((await web({ method, path, body: body && JSON.stringify(body), user })).text);
+  const started = await ask("POST", "/flows/test.refund", { input: { order_id: "o-1", amount: { cents: 9000, currency: "EUR" } } });
+  assert.deepEqual(started.view.actions.filter(({ name }) => ["approve", "constructor"].includes(name)).map(({ label }) => label), ["Yes", "Constructor"]);
+  const pressed = await ask("POST", `/runs/${started.view.run}`, { step: started.view.step, action: "constructor", code: started.code });
+  assert.ok(pressed.history.some(({ text }) => text === 'ana chose "Constructor", on the view.'));
+  assert.ok(pressed.history.every(({ text }) => typeof text === "string"));
 });
