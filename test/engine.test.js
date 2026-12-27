@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { createEngine, defineFlow, loadFlow, openStore, startClock } from "../src/index.js";
 
@@ -16,9 +17,9 @@ const changed = (change, rules = {}) => {
 };
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 const HOUR = 3_600_000;
-const clerk = { id: "ana", roles: ["clerk"] };
-const manager = { id: "ben", roles: ["manager"] };
-const operator = { id: "kim", roles: ["operator"] };
+const clerk = { id: "ana", permissions: ["refunds:request"] };
+const manager = { id: "ben", permissions: ["refunds:approve"] };
+const operator = { id: "kim", permissions: ["refunds:support"] };
 const eur = (cents) => ({ cents, currency: "EUR" });
 
 // An engine over made-up connections, with a clock the test moves.
@@ -90,7 +91,7 @@ test("a person's change is what the card shows next and what is paid", async () 
   assert.deepEqual(paid, [shown]);
 });
 
-test("the server refuses an old card, a wrong role, an unknown action and wrong data", async () => {
+test("the server refuses an old card, a wrong permission, an unknown action and wrong data", async () => {
   const { engine, paid, start, act } = setUp();
   await assert.rejects(start(9000, manager), { code: "not_allowed" });
   const run = await start();
@@ -261,6 +262,52 @@ test("recover says which runs it couldn't continue", async () => {
   assert.deepEqual(await createEngine({ store, environment, flows: [] }).recover(), [run.id]);
   assert.deepEqual(await engine.recover(), []);
   assert.equal(engine.run(run.id).state, "review");
+});
+
+test("someone a run doesn't wait for is told who it waits for, in the flow's own words", async () => {
+  const { engine, start } = setUp();
+  const run = await start();
+  const { view } = engine.show(run.id, clerk);
+  assert.deepEqual([view.group, view.waits_for, view.waits_for_words], ["started", ["refunds:approve"], ["approve a refund"]]);
+  assert.equal(view.text, "Waits for someone who may approve a refund.");
+  // The person it waits for sees the card, and the same two lists.
+  const theirs = engine.show(run.id, manager).view;
+  assert.deepEqual([theirs.group, theirs.waits_for_words, theirs.text], ["for_you", ["approve a refund"], "Refund 90.00 EUR for order o-1?"]);
+
+  // When more than one permission can press, each is said.
+  const two = changed((manifest) => {
+    manifest.permissions["refunds:reject"] = "say no to a refund";
+    manifest.lines.push({ from: "review", to: "rejected", who: "refunds:reject", action: "reject" });
+  });
+  const both = setUp({ flows: [two] });
+  const shown = both.engine.show((await both.start()).id, clerk).view;
+  assert.deepEqual(shown.waits_for, ["refunds:approve", "refunds:reject"]);
+  assert.equal(shown.text, "Waits for someone who may approve a refund or say no to a refund.");
+});
+
+test("a database from before permissions keeps its users and runs under the new names", (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "flows-"));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const path = join(folder, "flows.sqlite");
+  const first = openStore({ path, environment: "sandbox" });
+  first.addUser({ id: "root", permissions: ["*"], key: "a-hash" });
+  first.close();
+  // Put it back as it was before: the old names, and no word of the rename.
+  const old = new DatabaseSync(path);
+  old.exec(`
+    ALTER TABLE users RENAME COLUMN permissions TO roles;
+    ALTER TABLE runs RENAME COLUMN handed_permissions TO handed_roles;
+    ALTER TABLE candidates RENAME COLUMN decided_permission TO decided_role;
+    DELETE FROM migrations WHERE id = '2026-12-27-permissions';
+  `);
+  old.close();
+  const store = openStore({ path, environment: "sandbox" });
+  t.after(() => store.close());
+  assert.deepEqual(store.user("root").permissions, ["*"]);
+  const names = (table) => new DatabaseSync(path, { readOnly: true }).prepare(`SELECT name FROM pragma_table_info('${table}')`).all().map(({ name }) => name);
+  assert.ok(names("users").includes("permissions") && !names("users").includes("roles"));
+  assert.ok(names("runs").includes("handed_permissions") && !names("runs").includes("handed_roles"));
+  assert.ok(names("candidates").includes("decided_permission") && !names("candidates").includes("decided_role"));
 });
 
 test("an engine refuses a database of another environment", () => {

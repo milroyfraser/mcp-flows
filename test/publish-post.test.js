@@ -8,7 +8,7 @@ import { createEngine, loadFlow, openStore } from "../src/index.js";
 import { slugOf } from "../flows/publish-post/index.js";
 
 const publishPost = await loadFlow(`${import.meta.dirname}/../flows/publish-post`);
-const user = { id: "ana", roles: ["author", "editor"] };
+const user = { id: "ana", permissions: ["posts:write", "posts:publish"] };
 const draft = { title: "Hello", text: "First line.\n\nSecond.", summary: "A first post.", link: "https://example.com" };
 
 function setUp(t) {

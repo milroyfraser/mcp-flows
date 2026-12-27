@@ -9,13 +9,13 @@ import { createMcp } from "../src/mcp.js";
 const refund = await loadFlow(`${import.meta.dirname}/fixtures/refund`);
 // The same flow, but only an event may start it.
 const { always: _builtIn, ...rules } = refund.rules;
-const { starts: _starts, ...rest } = refund.manifest;
-const byEvent = defineFlow({ ...rest, flow: "test.by-event", starts_on: { connection: "payments", event: "refund.asked" } }, { ...refund, rules });
-const clerk = { id: "cy", roles: ["clerk"] };
-const manager = { id: "ben", roles: ["manager"] };
-const manager2 = { id: "bo", roles: ["manager"] };
-const operator = { id: "kim", roles: ["operator"] };
-const other = { id: "dee", roles: ["visitor"] };
+const { starts: _starts, permissions: { "refunds:request": _toStart, ...permissions }, ...rest } = refund.manifest;
+const byEvent = defineFlow({ ...rest, permissions, flow: "test.by-event", starts_on: { connection: "payments", event: "refund.asked" } }, { ...refund, rules });
+const clerk = { id: "cy", permissions: ["refunds:request"] };
+const manager = { id: "ben", permissions: ["refunds:approve"] };
+const manager2 = { id: "bo", permissions: ["refunds:approve"] };
+const operator = { id: "kim", permissions: ["refunds:support"] };
+const other = { id: "dee", permissions: ["shop:visit"] };
 const KNOWS = { extensions: { [FLOWS]: { revision: REVISION, proof: true } } };
 const NO_PROOF = { extensions: { [FLOWS]: { revision: REVISION } } };
 const order = { order_id: "o-1", amount: { cents: 9000, currency: "EUR" } };
@@ -63,7 +63,7 @@ test("a person lists the flows they may start, and can look at the map of a flow
 
   const { flow } = await ask(manager, "flows/get", { name: "test.refund" });
   assert.deepEqual([flow.flow, flow.version, flow.start], ["test.refund", "1.0.0", refund.manifest.start]);
-  assert.ok(flow.lines.some(({ who, action }) => who === "manager" && action === "approve"));
+  assert.ok(flow.lines.some(({ who, action }) => who === "refunds:approve" && action === "approve"));
   assert.equal((await ask(manager, "flows/get", { name: "test.refund", version: "1.0.0" })).flow.version, "1.0.0");
   const none = refused("no_flow", "There's no such flow.");
   assert.deepEqual(await ask(other, "flows/get", { name: "test.refund" }), none);
@@ -74,9 +74,10 @@ test("a person lists the flows they may start, and can look at the map of a flow
 });
 
 test("an older map is shown only to a person the newest version still names", async () => {
-  const older = defineFlow({ ...refund.manifest, version: "0.9.0", owner: "auditor" }, { ...refund, rules });
+  const { "refunds:support": _support, ...permissions } = refund.manifest.permissions;
+  const older = defineFlow({ ...refund.manifest, version: "0.9.0", permissions: { ...permissions, "books:audit": "audit the books" }, owner: "books:audit" }, { ...refund, rules });
   const { ask, refused } = setUp({ flows: [refund, older] });
-  const auditor = { id: "al", roles: ["auditor"] };
+  const auditor = { id: "al", permissions: ["books:audit"] };
   assert.deepEqual(await ask(auditor, "flows/get", { name: "test.refund", version: "0.9.0" }), refused("no_flow", "There's no such flow."));
   assert.equal((await ask(manager, "flows/get", { name: "test.refund", version: "0.9.0" })).flow.version, "0.9.0");
 });
@@ -89,8 +90,8 @@ test("a run starts, waits, and moves on a press that carries the proof", async (
   // The clerk started it and it waits for the manager, so the clerk sees no amount.
   const started = await ask(clerk, "flows/start", { name: "test.refund", input: order });
   const { run } = started.step;
-  assert.deepEqual([started.step.state, started.step.group, started.step.waitsFor, started.step.fields], ["review", "started", ["manager"], []]);
-  assert.ok(!("waits_for" in started.step));
+  assert.deepEqual([started.step.state, started.step.group, started.step.waitsFor, started.step.waitsForWords, started.step.fields], ["review", "started", ["refunds:approve"], ["approve a refund"], []]);
+  assert.ok(!("waits_for" in started.step) && !("waits_for_words" in started.step));
   assert.deepEqual(await ask(other, "flows/step", { run }), refused("no_run", "There's no such run."));
   assert.deepEqual(await ask(other, "flows/step", { run: "no-such-run" }), refused("no_run", "There's no such run."));
 
@@ -137,10 +138,10 @@ test("a person lists their runs by group", async () => {
   const first = (await ask(clerk, "flows/start", { name: "test.refund", input: order })).step.run;
   const small = (await ask(clerk, "flows/start", { name: "test.refund", input: { ...order, amount: { cents: 1000, currency: "EUR" } } })).step.run;
   const list = async (user, params) => (await ask(user, "flows/runs/list", params)).runs.map(({ run, group, status, waitsFor }) => [run, group, status, waitsFor]);
-  assert.deepEqual(await list(clerk), [[small, "finished", "ended", []], [first, "started", "waiting", ["manager"]]]);
-  assert.deepEqual(await list(clerk, { group: "started" }), [[first, "started", "waiting", ["manager"]]]);
-  assert.deepEqual(await list(manager), [[first, "for_you", "waiting", ["manager"]]]);
-  assert.deepEqual(await list(operator), [[small, "watching", "ended", []], [first, "watching", "waiting", ["manager"]]]);
+  assert.deepEqual(await list(clerk), [[small, "finished", "ended", []], [first, "started", "waiting", ["refunds:approve"]]]);
+  assert.deepEqual(await list(clerk, { group: "started" }), [[first, "started", "waiting", ["refunds:approve"]]]);
+  assert.deepEqual(await list(manager), [[first, "for_you", "waiting", ["refunds:approve"]]]);
+  assert.deepEqual(await list(operator), [[small, "watching", "ended", []], [first, "watching", "waiting", ["refunds:approve"]]]);
   assert.deepEqual(await list(other), []);
   const whole = await ask(manager, "flows/runs/list");
   assert.deepEqual([whole.more, whole.runs[0].startedBy, whole.runs[0].flow, whole.runs[0].title], [0, "cy", "Refund", "Approve the refund"]);

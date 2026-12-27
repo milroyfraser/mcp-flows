@@ -61,5 +61,5 @@ test("its examples are sound, cover every answer and are partly hidden", () => {
   assert.deepEqual(exampleProblems("lead.sort", sort), []);
   assert.deepEqual(new Set(sort.examples.map(({ answer }) => answer.kind)), new Set(sort.output.kind));
   assert.ok(sort.examples.some(({ hidden }) => hidden) && sort.examples.some(({ hidden }) => !hidden));
-  assert.ok(sort.examples.every(({ checked }) => checked === null || checked.role === "sales"));
+  assert.ok(sort.examples.every(({ checked }) => checked === null || checked.permission === "leads:handle"));
 });

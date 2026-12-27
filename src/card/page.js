@@ -69,7 +69,7 @@
   // with its buttons. Gives true when that's what the server said.
   function left(result) {
     if (result?.structuredContent?.refused !== "no_run" || !held.view) return false;
-    Object.assign(held, { view: { ...held.view, fields: [], actions: [], problem: null, waits_for: [], text: "" }, code: null, notice: "This run has moved on. It's no longer with you." });
+    Object.assign(held, { view: { ...held.view, fields: [], actions: [], problem: null, waits_for: [], waits_for_words: [], text: "" }, code: null, notice: "This run has moved on. It's no longer with you." });
     draw();
     return true;
   }
@@ -315,7 +315,7 @@
         make("p", { class: "over", text: view.flow }),
         make("h1", { text: view.title }),
         // Someone the run doesn't wait for is told who it waits for, and nothing of the step.
-        view.group !== "for_you" && view.waits_for?.length && make("p", { class: "note", text: `Waiting for ${view.waits_for.join(" or ")}.` }),
+        view.group !== "for_you" && view.waits_for_words?.length && make("p", { class: "note", text: `Waiting for someone who may ${view.waits_for_words.join(" or ")}.` }),
         view.problem && make("p", { class: "alert", text: view.problem }),
         fields.some(Boolean) && make("div", { class: "fields" }, ...fields),
         held.notice && make("p", { class: "alert", role: "alert", text: held.notice }),

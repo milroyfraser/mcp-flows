@@ -1,4 +1,4 @@
-// Who the person is. There's one list of users and roles, in the database, and both doors use it.
+// Who the person is. There's one list of users and their permissions, in the database, and both doors use it.
 //
 // A person proves who they are with a sign-in key: a long random text that `npm run user` made
 // for them and showed once. Only its hash is kept.
@@ -10,13 +10,14 @@
 //                 works: clients that register themselves and hold no secret, the code grant
 //                 with PKCE, and refresh tokens that change at every use.
 //
-// A user, their roles and their tokens are read from the database at every request, so a
+// A user, their permissions and their tokens are read from the database at every request, so a
 // change by `npm run user` counts at once.
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getOAuthProtectedResourceMetadataUrl, OAuthError, OAuthErrorCode, oauthMetadataResponse, requireBearerAuth } from "@modelcontextprotocol/server";
+import { isPermission } from "./map.js";
 import { Refusal } from "./refusal.js";
 
 const MINUTE = 60_000;
@@ -25,7 +26,6 @@ const LIVES = { code: 5 * MINUTE, access: 60 * MINUTE, refresh: 30 * DAY, sessio
 const MOST_CLIENTS = 1000;
 const COOKIE = "flows_session";
 const USER = /^[a-z][a-z0-9_.-]{0,39}$/;
-const ROLE = /^[a-z][a-z0-9_-]{0,39}$/;
 const EVERY = "*";
 const LOCAL = ["localhost", "127.0.0.1", "[::1]"];
 
@@ -36,13 +36,14 @@ const words = (given) => (typeof given === "string" ? given : "");
 
 /* ---------- The list of users ---------- */
 
-// `roles` is a list of role names. "all" stands for every role there is, also later ones.
+// `permissions` is a list of names, such as refunds:approve. "all" stands for every permission
+// there is, also later ones.
 export function createUsers({ store, now = Date.now }) {
-  const rolesOf = (roles) => {
-    const list = [...new Set(roles)].map((role) => (role === "all" ? EVERY : role));
-    const odd = list.find((role) => role !== EVERY && (!ROLE.test(role) || role === "system"));
-    if (!list.length) throw new Refusal(422, "bad_user", "A user needs a role, such as editor. Say all for every role.");
-    if (odd !== undefined) throw new Refusal(422, "bad_user", `"${odd}" can't be a role. A role is in small letters, such as editor, and system is not for people.`);
+  const permissionsOf = (permissions) => {
+    const list = [...new Set(permissions)].map((permission) => (permission === "all" ? EVERY : permission));
+    const odd = list.find((permission) => permission !== EVERY && !isPermission(permission));
+    if (!list.length) throw new Refusal(422, "bad_user", "A user needs a permission, such as refunds:approve. Say all for every permission.");
+    if (odd !== undefined) throw new Refusal(422, "bad_user", `"${odd}" can't be a permission. A permission is in small letters, with a colon, such as refunds:approve.`);
     return list;
   };
   const known = (id) => {
@@ -57,20 +58,20 @@ export function createUsers({ store, now = Date.now }) {
     return key;
   };
   return {
-    add(id, roles) {
+    add(id, permissions) {
       if (!USER.test(words(id)) || id === "system") throw new Refusal(422, "bad_user", "A user's name is in small letters, and may have numbers, dots, dashes and underscores, such as ana.");
       if (store.user(id)) throw new Refusal(409, "user_exists", `There's a user called ${id} already. A name is never used twice, so the history stays true.`);
-      const list = rolesOf(roles);
-      return keyFor((key) => store.addUser({ id, roles: list, key }));
+      const list = permissionsOf(permissions);
+      return keyFor((key) => store.addUser({ id, permissions: list, key }));
     },
     // The old key and everything signed in with it stop working. A stopped user is let in again.
     newKey(id) {
       known(id);
       return keyFor((key) => store.together(() => (store.dropTokensOf(id), store.changeUser(id, { key, stopped_at: null }))));
     },
-    setRoles: (id, roles) => void (known(id), store.changeUser(id, { roles: rolesOf(roles) })),
+    setPermissions: (id, permissions) => void (known(id), store.changeUser(id, { permissions: permissionsOf(permissions) })),
     stop: (id) => void (known(id), store.together(() => (store.dropTokensOf(id), store.changeUser(id, { stopped_at: now() })))),
-    list: () => store.users().map(({ id, roles, stopped_at }) => ({ id, roles: roles.map((role) => (role === EVERY ? "all" : role)), stopped: stopped_at !== null })),
+    list: () => store.users().map(({ id, permissions, stopped_at }) => ({ id, permissions: permissions.map((permission) => (permission === EVERY ? "all" : permission)), stopped: stopped_at !== null })),
   };
 }
 
@@ -123,9 +124,9 @@ ${Object.entries(hidden).map(([name, value]) => `<input type="hidden" name="${sa
 
 /* ---------- Signing in ---------- */
 
-// `address` is where people reach this program, such as https://flows.example.com. `everyRole`
-// gives the roles that the loaded flows name.
-export function createLogin({ store, address, everyRole, now = Date.now }) {
+// `address` is where people reach this program, such as https://flows.example.com. `everyPermission`
+// gives the permissions that the loaded flows name.
+export function createLogin({ store, address, everyPermission, now = Date.now }) {
   const { origin, protocol, hostname, pathname } = new URL(address);
   if (pathname !== "/" || (protocol !== "https:" && !(protocol === "http:" && ["localhost", "127.0.0.1"].includes(hostname)))) throw new Refusal(422, "bad_address", "The address must start with https://, and have nothing after its name. Only a localhost address may start with http://.");
   const mcpAddress = `${origin}/mcp`;
@@ -134,7 +135,7 @@ export function createLogin({ store, address, everyRole, now = Date.now }) {
 
   const person = (id) => {
     const user = store.user(id);
-    return user && user.stopped_at === null ? { id: user.id, roles: user.roles.includes(EVERY) ? everyRole() : user.roles } : null;
+    return user && user.stopped_at === null ? { id: user.id, permissions: user.permissions.includes(EVERY) ? everyPermission() : user.permissions } : null;
   };
   const byKey = (key) => {
     const user = words(key).trim() && store.userByKey(hash(words(key).trim()));
@@ -155,8 +156,10 @@ export function createLogin({ store, address, everyRole, now = Date.now }) {
     grant_types_supported: ["authorization_code", "refresh_token"],
     code_challenge_methods_supported: ["S256"],
     token_endpoint_auth_methods_supported: ["none"],
+    // The permissions the loaded flows name. A token carries the ones its person holds.
+    scopes_supported: everyPermission(),
   };
-  const about = { oauthMetadata: metadata, resourceServerUrl: new URL(mcpAddress), resourceName: "Flows" };
+  const about = { oauthMetadata: metadata, resourceServerUrl: new URL(mcpAddress), resourceName: "Flows", scopesSupported: metadata.scopes_supported };
 
   // Gives who a request to the MCP address is from, or the answer that sends its client to sign in.
   const gate = requireBearerAuth({
@@ -165,7 +168,7 @@ export function createLogin({ store, address, everyRole, now = Date.now }) {
         const held = store.token(hash(token), "access");
         const user = held && person(held.user);
         if (!user) throw new OAuthError(OAuthErrorCode.InvalidToken, "Sign in again.");
-        return { token, clientId: held.client, scopes: [], expiresAt: Math.floor(held.expires_at / 1000), resource: new URL(mcpAddress), extra: { user } };
+        return { token, clientId: held.client, scopes: user.permissions, expiresAt: Math.floor(held.expires_at / 1000), resource: new URL(mcpAddress), extra: { user } };
       },
     },
     expectedResource: new URL(mcpAddress),
@@ -248,7 +251,8 @@ export function createLogin({ store, address, everyRole, now = Date.now }) {
     }
     if (!right) return json(400, { error: "invalid_grant" });
     const fields = { user: held.user, client: client.id };
-    return json(200, { access_token: issue("access", fields), token_type: "Bearer", expires_in: LIVES.access / 1000, refresh_token: issue("refresh", fields) });
+    // The token is for everything its person may do. A client can't ask for less yet.
+    return json(200, { access_token: issue("access", fields), token_type: "Bearer", expires_in: LIVES.access / 1000, refresh_token: issue("refresh", fields), scope: person(held.user).permissions.join(" ") });
   }
 
   const sessionOf = (headers) => new RegExp(`(?:^|;\\s*)${COOKIE}=([A-Za-z0-9_-]+)`).exec(headers.get("cookie") ?? "")?.[1];

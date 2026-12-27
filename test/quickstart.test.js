@@ -14,5 +14,5 @@ test("the quickstart's flow works as it's written there", async (t) => {
   const walks = readWalks(folder);
   const definition = await loadFlow(folder);
   assert.deepEqual((await walkFlow({ definition, walks, connections: {} })).problems, []);
-  assert.deepEqual((await walkFlow({ definition, walks: walks.slice(0, 2), connections: {} })).problems, ["No walk takes the line from review to refused (manager, refuse)."]);
+  assert.deepEqual((await walkFlow({ definition, walks: walks.slice(0, 2), connections: {} })).problems, ["No walk takes the line from review to refused (days_off:approve, refuse)."]);
 });

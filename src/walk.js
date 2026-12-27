@@ -3,7 +3,7 @@
 //
 //   { "name": "Approved", "input": { ... }, "steps": [{ "action": "approve" }], "ends": "done" }
 //
-// A step is a press on a card, with `data` when it needs some and `as` when more than one role
+// A step is a press on a card, with `data` when it needs some and `as` when more than one permission
 // could press it, or { "timeout": true }, to let the time of a wait run out. `gives` makes a tool
 // answer something the sandbox wouldn't, such as a payment that isn't in yet:
 //
@@ -84,18 +84,18 @@ async function walkOnce(definition, walk, connections) {
   const event = { readEvent: { value: () => ({ id: "walk", type: on.event, data: walk.input }) } };
   const given = on && connections[on.connection] ? { ...connections, [on.connection]: Object.create(connections[on.connection], event) } : connections;
   const engine = createEngine({ store, flows: [ready.definition], environment: { name: "sandbox", connections: given, level: walk.handed_over ? "hand_over" : "ask" }, now });
-  // Each person is named after their one role, so the history says which line was theirs.
-  const person = (role) => ({ id: role, roles: [role] });
+  // Each person is named after their one permission, so the history says which line was theirs.
+  const person = (permission) => ({ id: permission, permissions: [permission] });
   let run;
   let problem = null;
   try {
     if (on) run = await engine.goOn(await engine.receive({ connection: on.connection, headers: {}, body: Buffer.alloc(0) }));
     else run = await engine.start({ flow, version, input: walk.input, user: person(manifest.starts[0]) });
     if (walk.handed_over) {
-      // Whoever hands a run over holds the role of every choice they give away.
-      const giver = { id: "giver", roles: [...new Set(handedSteps(definition).flatMap(({ state, action }) => manifest.lines.filter((line) => line.from === state && line.action === action).map(({ who }) => who)))] };
+      // Whoever hands a run over holds the permission of every choice they give away.
+      const giver = { id: "giver", permissions: [...new Set(handedSteps(definition).flatMap(({ state, action }) => manifest.lines.filter((line) => line.from === state && line.action === action).map(({ who }) => who)))] };
       // Someone has to have a part in the run to press on it, so the giver may also help it.
-      giver.roles.push(manifest.owner);
+      giver.permissions.push(manifest.owner);
       try {
         run = await engine.handOver({ run: run.id, step: run.step, code: engine.show(run.id, giver).code, user: giver });
       } catch (error) {
@@ -110,9 +110,9 @@ async function walkOnce(definition, walk, connections) {
           if ((await engine.tick()).length) throw new Error("the run couldn't go on.");
           run = engine.run(run.id);
         } else {
-          const role = step.as ?? manifest.lines.find(({ from, action }) => from === run.state && action === step.action)?.who;
-          if (!role) throw new Error(`${run.state} has no action ${step.action}.`);
-          run = await engine.act({ run: run.id, step: run.step, action: step.action, data: step.data, code: engine.show(run.id, person(role)).code, user: person(role) });
+          const permission = step.as ?? manifest.lines.find(({ from, action }) => from === run.state && action === step.action)?.who;
+          if (!permission) throw new Error(`${run.state} has no action ${step.action}.`);
+          run = await engine.act({ run: run.id, step: run.step, action: step.action, data: step.data, code: engine.show(run.id, person(permission)).code, user: person(permission) });
         }
       } catch (error) {
         throw new Error(`step ${at + 1} failed: ${error.message}`);

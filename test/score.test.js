@@ -3,9 +3,9 @@ import { test } from "node:test";
 import { exampleProblems, liveProblems, loadFlow, scoreTool } from "../src/index.js";
 import { pretendOllama } from "./tools/pretend-ollama.js";
 
-const tool = { model: "ollama/tiny:1b", prompt: "Is it urgent?", examplesOwner: "support", time_limit: "1s", input: { message: "text" }, output: { level: ["low", "high"] } };
+const tool = { model: "ollama/tiny:1b", prompt: "Is it urgent?", examplesOwner: "refunds:support", time_limit: "1s", input: { message: "text" }, output: { level: ["low", "high"] } };
 const example = (message, level, more = {}) => ({ input: { message }, answer: { level }, checked: null, ...more });
-const checked = { by: "kim", role: "support" };
+const checked = { by: "kim", permission: "refunds:support" };
 
 test("each example is the same or it isn't, and the wrong ones are listed", async (t) => {
   const given = { a: { level: "high" }, b: { level: "high" }, c: "{", d: { level: "urgent" }, e: undefined };
@@ -31,12 +31,12 @@ test("a broken example is found before the model is asked", async () => {
   await assert.rejects(scoreTool("message.sort", { ...tool, examples }, { ask: () => assert.fail("asked") }), { code: "bad_examples" });
 });
 
-test("a set is fit for real use when the owner's role checked all of it", () => {
+test("a set is fit for real use when the owner's permission checked all of it", () => {
   const problems = (...examples) => liveProblems("message.sort", { ...tool, passMark: 0.9, examples });
   assert.match(liveProblems("message.sort", { ...tool, examples: [example("a", "high", { checked })] }).join(), /no passMark/);
   assert.deepEqual(problems(example("a", "high", { checked }), example("b", "low", { checked, hidden: true })), []);
   assert.match(problems(example("a", "high", { checked }), example("b", "low")).join(), /1 of 2 examples aren't checked/);
-  assert.match(problems(example("a", "high", { checked: { by: "ben", role: "manager" } })).join(), /without the role support/);
+  assert.match(problems(example("a", "high", { checked: { by: "ben", permission: "refunds:approve" } })).join(), /without the permission refunds:support/);
   assert.match(problems(example("a", "high", { checked: true })).join(), /aren't checked/);
   assert.match(problems(example("a", "urgent", { checked })).join(), /must be one of/);
   assert.match(problems().join(), /no examples/);

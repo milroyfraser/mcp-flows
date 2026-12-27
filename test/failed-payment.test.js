@@ -17,7 +17,7 @@ const changed = (change) => {
 };
 const DAY = 86_400_000;
 const secret = "made-up-secret";
-const support = { id: "sam", roles: ["support"] };
+const support = { id: "sam", permissions: ["payments:support"] };
 const details = { payment: "payment-1", customer: "customer-1", name: "Ana Example", email: "ana@example.com", amount: { cents: 2385, currency: "EUR" }, address: "https://pay.example/payment-1" };
 const failed = (more = {}) => JSON.stringify({ id: "event-1", type: "payment.failed", data: details, ...more });
 const until = async (done) => {
@@ -91,7 +91,7 @@ test("paid within three days: the account stays open", async (t) => {
   assert.ok(!payments.log().some(({ account }) => account));
 });
 
-test("nobody is behind the run: it has a name of its own, and no role", async (t) => {
+test("nobody is behind the run: it has a name of its own, and no permission", async (t) => {
   const { engine, clock, begin } = await setUp(t);
   const run = await begin();
   assert.equal(run.started_by, "event:payments");
@@ -100,7 +100,7 @@ test("nobody is behind the run: it has a name of its own, and no role", async (t
   clock.time += 3 * DAY;
   await engine.tick();
   assert.deepEqual([...new Set(engine.history(run.id).map(({ who }) => who))], ["event:payments", "system"]);
-  // And no person can start it, whatever role they have.
+  // And no person can start it, whatever permission they have.
   await assert.rejects(engine.start({ flow: "payment.follow_up", version: "1.0.0", input: details, user: support }), { code: "not_allowed" });
 });
 
@@ -108,6 +108,7 @@ test("an event can't move a person's line", async (t) => {
   const asking = defineFlow(
     {
       ...structuredClone(followUp.manifest),
+      permissions: { ...followUp.manifest.permissions, "event:payments": "go on" },
       start: "ask",
       states: { ask: { type: "wait", title: "Go on?", card: "ask", time_limit: "1d" }, done: { type: "end", title: "Done" } },
       lines: [{ from: "ask", to: "done", who: "event:payments", action: "go_on" }],
@@ -120,7 +121,7 @@ test("an event can't move a person's line", async (t) => {
   assert.deepEqual(engine.runs().map(({ state }) => state), ["ask", "ask"]);
   // Not even when somebody uses the name it runs under.
   const [{ id: run, step }] = engine.runs();
-  await assert.rejects(engine.act({ run, step, action: "go_on", user: { id: "event:payments", roles: [] } }), { code: "not_allowed" });
+  await assert.rejects(engine.act({ run, step, action: "go_on", user: { id: "event:payments", permissions: [] } }), { code: "not_allowed" });
 });
 
 test("a wrong signature, an old one or a changed body starts nothing, and the answer says nothing", async (t) => {
@@ -260,7 +261,7 @@ test("the newest version gets the event, and one event has one flow", async (t) 
   assert.equal((await begin()).version, "1.10.0");
   // Where the newest has no starts_on, the event isn't wanted any more.
   const { starts_on, ...manifest } = followUp.manifest;
-  const closed = await setUp(t, { flows: [older, defineFlow({ ...manifest, version: "2.0.0", starts: ["support"] }, { tools: followUp.tools, cards: {}, rules: { wasPaid: followUp.rules.wasPaid, stillUnpaid: followUp.rules.stillUnpaid } })] });
+  const closed = await setUp(t, { flows: [older, defineFlow({ ...manifest, version: "2.0.0", starts: ["payments:support"] }, { tools: followUp.tools, cards: {}, rules: { wasPaid: followUp.rules.wasPaid, stillUnpaid: followUp.rules.stillUnpaid } })] });
   assert.deepEqual(await closed.post(failed()), [200, "ok"]);
   assert.equal(closed.engine.runs().length, 0);
 

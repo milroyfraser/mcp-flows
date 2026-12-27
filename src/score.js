@@ -1,7 +1,7 @@
 // Scores a prompt tool on its examples: for each one, the answer is the same or it isn't. And
 // says whether a set of examples is good enough for real use.
 //
-// An example is { input, answer, checked, hidden, note }. `checked` is { by, role } once a
+// An example is { input, answer, checked, hidden, note }. `checked` is { by, permission } once a
 // person has said that the answer is right, and null until then. Hidden ones are never shown to
 // the improving loop, so it can't fit a prompt to them. `note` says why the example is there.
 
@@ -27,16 +27,16 @@ export function exampleProblems(name, { input, output, examples }) {
 }
 
 // Why a prompt tool can't go live yet. Nothing in the list means that a person with the owner's
-// role checked every example, and that it has a pass mark. It doesn't say how well the model does: scoreTool does.
+// permission checked every example, and that it has a pass mark. It doesn't say how well the model does: scoreTool does.
 export function liveProblems(name, tool) {
   if (!tool.examples.length) return [`${name} has no examples.`];
   const unchecked = tool.examples.filter(({ checked }) => !checked?.by).length;
-  const others = tool.examples.filter(({ checked }) => checked?.by && checked.role !== tool.examplesOwner).length;
+  const others = tool.examples.filter(({ checked }) => checked?.by && checked.permission !== tool.examplesOwner).length;
   return [
     ...exampleProblems(name, tool),
     ...(tool.passMark === undefined ? [`${name} has no passMark: the part of its examples that must be right.`] : []),
     ...(unchecked ? [`${name}: ${unchecked} of ${tool.examples.length} examples aren't checked by a person yet.`] : []),
-    ...(others ? [`${name}: ${others} of ${tool.examples.length} examples were checked by someone without the role ${tool.examplesOwner}.`] : []),
+    ...(others ? [`${name}: ${others} of ${tool.examples.length} examples were checked by someone without the permission ${tool.examplesOwner}.`] : []),
   ];
 }
 

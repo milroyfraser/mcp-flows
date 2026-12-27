@@ -29,7 +29,7 @@ Today a server that wants a fixed path has three choices, and none is enough:
 A flow gives four things that tools alone don't:
 
 - **The server owns the path.** The map is fixed and published. The model can't skip a step or add one. Fixed map, dynamic path: each run may branch, loop or go back, but only along lines that were drawn and tested first.
-- **The map says who.** Each line names a role or `system`. The server checks the role on every call.
+- **The map says who.** Each line names a permission or `system`. The server checks the permission on every call.
 - **A person's yes is a step, not a habit.** The map is refused unless a person stands right before anything that can't be undone, or the publisher declared a limit.
 - **A final choice only counts from a real screen.** A choice that can lead to something that can't be undone needs a proof that only the step's own screen holds. A model's text is never enough.
 
@@ -39,9 +39,9 @@ A flow gives four things that tools alone don't:
 | --- | --- | --- | --- |
 | Tools (core) | Things a model can call | The build offers each flow as a tool | A tool is one call. The model picks the order. Tool labels are only hints to a client [S17] |
 | Prompts (core) | Templates a person picks [S18] | Both are offered by a server and started on purpose | A prompt is words for the model. Nothing holds the model to them |
-| Elicitation (core) | A server asks the person for fields or sends them to a web address, in the middle of a request [S11] | Both ask a person, with a flat form and accept or decline | One question inside one call. No map, no roles, no time limit, nothing kept between calls. The client reports the answer, unsigned |
+| Elicitation (core) | A server asks the person for fields or sends them to a web address, in the middle of a request [S11] | Both ask a person, with a flat form and accept or decline | One question inside one call. No map, no permissions, no time limit, nothing kept between calls. The client reports the answer, unsigned |
 | Tasks (extension, Beta) | One long tool call that can be polled, and can ask for input [S10] | A run also outlives a call, and can wait for a person | A task is opaque: no named steps, no map, one caller. A run can be started by one person and approved by another, in another client |
-| MCP Apps (extension, Stable) | A server's own HTML shown in a frame in the chat [S12] | The build's card is an MCP App | An app is free-form interface. It says nothing about steps, roles or what counts as a person's yes. An app may call tools with no press at all |
+| MCP Apps (extension, Stable) | A server's own HTML shown in a frame in the chat [S12] | The build's card is an MCP App | An app is free-form interface. It says nothing about steps, permissions or what counts as a person's yes. An app may call tools with no press at all |
 | Skills (extension, Beta) | Folders of instructions served to the model [S13] | Both describe how to do a job in steps | The Skills spec says the model decides whether to follow. A flow is enforced by the server |
 | Server Cards (extension, Beta) | A file that says where a server is [S14] | Both help someone find what a domain offers | A card leaves out tools and capabilities on purpose, so it can't list flows today |
 | "Human Gateway" (a draft in its author's own repository, not sent to MCP) | Signed approvals from named people, checked before a tool runs [S15] | Both want a person's approval that a model can't fake | It gates single tool calls and proves the person with a signature. A flow says where in a path the approval is, and its proof is weaker. The two could fit together |
@@ -53,7 +53,7 @@ A closed issue once asked for a "governed flow execution contract" with checkpoi
 
 A reviewer could say three things. Each is partly right.
 
-**"It's a tool that returns a task and asks with elicitation."** That would carry one person through one run in one client. It would not give a published map, roles for each line, a time limit for each wait, or a check before publishing that nothing final happens without a person. And an elicitation answer is whatever the client reports. The honest part: a later draft could carry a step over Tasks and input requests in place of new methods. That is question 3 in [open-questions.md](open-questions.md).
+**"It's a tool that returns a task and asks with elicitation."** That would carry one person through one run in one client. It would not give a published map, a permission for each line, a time limit for each wait, or a check before publishing that nothing final happens without a person. And an elicitation answer is whatever the client reports. The honest part: a later draft could carry a step over Tasks and input requests in place of new methods. That is question 3 in [open-questions.md](open-questions.md).
 
 **"It's MCP Apps plus tools. Your own build proves it."** Yes: the build works today with one app page and five kinds of tool, and that form stays as the fallback. But it rests on things no spec promises: that the client keeps a result's `_meta` from the model, and that the app page is the only thing that calls the press tool. With the extension, the client knows it is showing a step of a flow, draws it itself, and promises to keep the proof from the model.
 

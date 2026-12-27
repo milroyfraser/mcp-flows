@@ -75,9 +75,9 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
   // A server is made for each request, so each person is offered only the flows they may start,
   // the same way the web page lists them. Someone who can't be told gets none.
   function serverFor({ authInfo } = {}) {
-    let roles = [];
+    let permissions = [];
     try {
-      roles = userOf({ http: { authInfo } }).roles;
+      permissions = userOf({ http: { authInfo } }).permissions;
     } catch {
       // Nobody is signed in on this request. The tools that need a run still say so themselves.
     }
@@ -87,7 +87,7 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
     );
     server.registerResource("card", CARD, { mimeType: CARD_TYPE, description: "Shows the card of a run." }, async () => ({ contents: [{ uri: CARD, mimeType: CARD_TYPE, text: page, _meta: { ui: { prefersBorder: true } } }] }));
 
-    for (const definition of offered.filter(({ manifest }) => manifest.starts.some((role) => roles.includes(role)))) {
+    for (const definition of offered.filter(({ manifest }) => manifest.starts.some((permission) => permissions.includes(permission)))) {
       const { flow, version, title, description, input } = definition.manifest;
       const tools = Object.values(definition.tools);
       server.registerTool(
@@ -120,7 +120,7 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
         const lines = all.slice(0, MOST_RUNS).map(({ run: { id }, group: kind }) => {
           try {
             const { view } = engine.show(id, user);
-            const waits = kind !== "for_you" && view.waits_for.length ? ` Waits for ${view.waits_for.join(" or ")}.` : "";
+            const waits = kind !== "for_you" && view.waits_for_words.length ? ` Waits for someone who may ${view.waits_for_words.join(" or ")}.` : "";
             return `- ${GROUPS[kind]}: ${view.flow}: ${view.title}.${waits} Run ${id}`;
           } catch {
             return `- ${GROUPS[kind]}: a run whose flow version isn't loaded. Run ${id}`;

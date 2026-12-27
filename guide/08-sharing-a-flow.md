@@ -62,8 +62,9 @@ None of these is built.
   "title": "Set up a server for a Laravel app",
   "description": "Makes a Linux server, installs what a Laravel app needs, and puts the app on it.",
   "input": { "name": "string", "size": ["small", "medium", "large"], "repository": "url" },
-  "starts": ["developer"],
-  "owner": "developer",
+  "permissions": { "servers:create": "make a server" },
+  "starts": ["servers:create"],
+  "owner": "servers:create",
   "start": "price",
   "states": {
     "price": { "type": "work", "title": "Look up the price", "tool": "server.price", "takes": { "size": "input.size" } },
@@ -83,8 +84,8 @@ None of these is built.
   },
   "lines": [
     { "from": "price", "to": "confirm", "who": "system", "rule": "always" },
-    { "from": "confirm", "to": "create", "who": "developer", "action": "go" },
-    { "from": "confirm", "to": "stopped", "who": "developer", "action": "stop" },
+    { "from": "confirm", "to": "create", "who": "servers:create", "action": "go" },
+    { "from": "confirm", "to": "stopped", "who": "servers:create", "action": "stop" },
     { "from": "create", "to": "install", "who": "system", "rule": "always" },
     { "from": "install", "to": "deploy", "who": "system", "rule": "always" },
     { "from": "deploy", "to": "done", "who": "system", "rule": "always" }

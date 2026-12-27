@@ -22,8 +22,9 @@ One step that does some work, and one end.
   "title": "Ask for a day off",
   "description": "Says which day of the week a date is.",
   "input": { "name": "string", "day": "date" },
-  "starts": ["employee"],
-  "owner": "manager",
+  "permissions": { "days_off:request": "ask for a day off", "days_off:approve": "say yes or no to a day off" },
+  "starts": ["days_off:request"],
+  "owner": "days_off:approve",
   "start": "check_day",
   "states": {
     "check_day": { "type": "work", "title": "Check the day", "tool": "day.check", "takes": { "day": "input.day" } },
@@ -71,13 +72,13 @@ A line is a way from one step to the next. It says who may take it.
 "lines": [
   { "from": "check_day", "to": "approved", "who": "system", "rule": "isWeekend" },
   { "from": "check_day", "to": "review", "who": "system", "rule": "always" },
-  { "from": "review", "to": "approved", "who": "manager", "action": "approve" },
-  { "from": "review", "to": "refused", "who": "manager", "action": "refuse" }
+  { "from": "review", "to": "approved", "who": "days_off:approve", "action": "approve" },
+  { "from": "review", "to": "refused", "who": "days_off:approve", "action": "refuse" }
 ]
 ```
 
 - `"who": "system"` means the line is taken by itself. It needs a `rule`: a function in `index.js` that gives true or false. `always` is built in.
-- Any other `who` is a role, such as `manager`. The line is taken when a person with that role presses the `action` on the card.
+- Any other `who` is a permission, such as `days_off:approve`. The line is taken when a person who holds it presses the `action` on the card. `permissions` at the top says each one in plain words. See [Who may do what](06-who-may-do-what.md).
 - The first line in the file that fits is followed. So `always` comes last.
 
 ## Where it ends

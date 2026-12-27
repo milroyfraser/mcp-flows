@@ -53,13 +53,14 @@ export function newestOf(definitions) {
 // The part a client may have: what it needs to show a step, and nothing about how the work is
 // done. One function over one file, so the two parts can't drift apart.
 export function publicPart({ manifest, cards }) {
-  const { flow, version, title, description, input, start, states, lines } = manifest;
+  const { flow, version, title, description, input, permissions, start, states, lines } = manifest;
   return structuredClone({
     flow,
     version,
     title,
     description,
     input,
+    permissions,
     start,
     states: Object.fromEntries(
       Object.entries(states).map(([id, { type, title: name, time_limit, card }]) => [id, { type, title: name, ...(time_limit ? { time_limit } : {}), ...(card ? { card: { name: card, shows: cards[card].shows, actions: cards[card].actions } } : {}) }]),

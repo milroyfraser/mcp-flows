@@ -10,8 +10,8 @@ import { fakeBlog } from "../connections/fake-blog.js";
 import { createEngine, loadFlow, openStore } from "../src/index.js";
 
 const refund = await loadFlow(`${import.meta.dirname}/fixtures/refund`);
-const manager = { id: "ben", roles: ["manager"] };
-const clerk = { id: "ana", roles: ["clerk"] };
+const manager = { id: "ben", permissions: ["refunds:approve"] };
+const clerk = { id: "ana", permissions: ["refunds:request"] };
 const eur = (cents) => ({ cents, currency: "EUR" });
 
 async function setUp() {
@@ -62,7 +62,7 @@ test("only values that fit a choice this person has can be proposed", async () =
   assert.throws(propose("approve", {}), { code: "nothing_to_propose" });
   // The clerk started the run, but the choice is the manager's.
   assert.throws(propose("change", { amount: eur(1) }, clerk), { code: "not_allowed" });
-  assert.throws(propose("change", { amount: eur(1) }, { id: "eve", roles: ["manager"].slice(1) }), { code: "not_allowed" });
+  assert.throws(propose("change", { amount: eur(1) }, { id: "eve", permissions: ["refunds:approve"].slice(1) }), { code: "not_allowed" });
   assert.equal(draft(), null);
 });
 
@@ -70,7 +70,7 @@ test("a value that isn't given stays as the card shows it", async (t) => {
   const folder = mkdtempSync(join(tmpdir(), "flows-"));
   t.after(() => rmSync(folder, { recursive: true }));
   const post = await loadFlow(`${import.meta.dirname}/../flows/publish-post`);
-  const author = { id: "ana", roles: ["author", "editor"] };
+  const author = { id: "ana", permissions: ["posts:write", "posts:publish"] };
   const engine = createEngine({ store: openStore({ environment: "sandbox" }), flows: [post], environment: { name: "sandbox", connections: { blog: fakeBlog({ file: join(folder, "blog.jsonl"), now: () => new Date(0) }) } } });
   const input = { title: "Hello", text: "First line.\n\nSecond.", summary: "A first post.", link: "https://example.com" };
   const run = await engine.start({ flow: "post.publish", version: post.manifest.version, input, user: author });
@@ -85,7 +85,7 @@ test("a value that isn't given stays as the card shows it", async (t) => {
 
 test("a part of what a choice needs is kept, and the choice waits for the rest", async (t) => {
   const request = await loadFlow(`${import.meta.dirname}/../flows/refund-request`);
-  const person = { id: "ana", roles: ["clerk"] };
+  const person = { id: "ana", permissions: ["refunds:request"] };
   const engine = createEngine({ store: openStore({ environment: "sandbox" }), flows: [request], environment: { name: "sandbox", connections: { orders: {}, payments: {} } } });
   const run = await engine.start({ flow: "refund.request", version: "1.0.0", input: {}, user: person });
   const draft = () => engine.show(run.id, person).view.draft;

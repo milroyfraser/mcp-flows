@@ -144,9 +144,20 @@ const MIGRATIONS = [
   { id: "2026-12-27-draft", up: (db) => db.exec("ALTER TABLE runs ADD COLUMN draft TEXT") },
   // What a run is about, when its flow says what makes a run unique. See `unique` in engine.js.
   { id: "2026-12-27-unique", up: (db) => db.exec("ALTER TABLE runs ADD COLUMN unique_key TEXT; CREATE INDEX runs_open_by ON runs (flow, started_by) WHERE ended_at IS NULL;") },
+  // The word is permission, not role. A database from before keeps its rows. What a user holds
+  // there is still an old name, so give each one their permissions again with `npm run user`.
+  {
+    id: "2026-12-27-permissions",
+    up: (db) =>
+      db.exec(`
+        ALTER TABLE users RENAME COLUMN roles TO permissions;
+        ALTER TABLE runs RENAME COLUMN handed_roles TO handed_permissions;
+        ALTER TABLE candidates RENAME COLUMN decided_role TO decided_permission;
+      `),
+  },
 ];
 
-const JSON_FIELDS = ["data", "visits", "input", "output", "limits", "answer", "roles", "redirects", "about", "handed_roles", "draft"];
+const JSON_FIELDS = ["data", "visits", "input", "output", "limits", "answer", "permissions", "redirects", "about", "handed_permissions", "draft"];
 const read = (row) => row && Object.fromEntries(Object.entries(row).map(([key, value]) => [key, JSON_FIELDS.includes(key) && value !== null ? JSON.parse(value) : value]));
 const written = (fields) => Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, JSON_FIELDS.includes(key) && value != null ? JSON.stringify(value) : (value ?? null)]));
 

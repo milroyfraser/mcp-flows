@@ -5,8 +5,9 @@
   "title": "Follow up a failed payment",
   "description": "Reminds a customer whose payment failed, waits three days, and pauses the account if the money still hasn't come in.",
   "input": { "payment": "string", "customer": "string", "name": "string", "email": "string", "amount": "money", "address": "url" },
+  "permissions": { "payments:support": "help with a failed payment" },
   "starts_on": { "connection": "payments", "event": "payment.failed" },
-  "owner": "support",
+  "owner": "payments:support",
   "start": "remind",
   "states": {
     "remind": {

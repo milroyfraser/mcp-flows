@@ -11,7 +11,7 @@ import { Refusal } from "./refusal.js";
 import { valueProblems } from "./shape.js";
 
 export function createCandidates({ store, definitionOf, now }) {
-  // The role that may decide, or null when that version of the flow isn't loaded.
+  // The permission that may decide, or null when that version of the flow isn't loaded.
   const ownerOf = (candidate) => {
     try {
       return definitionOf(candidate).tools[candidate.tool].examplesOwner;
@@ -24,12 +24,12 @@ export function createCandidates({ store, definitionOf, now }) {
     return store.together(() => {
       const candidate = store.candidates().find(({ call }) => call === id);
       if (!candidate) throw new Refusal(404, "no_candidate", "There's no such example.");
-      const role = ownerOf(candidate);
-      if (!user.roles.includes(role)) throw new Refusal(403, "not_allowed", "Only the owner of these examples can decide this.");
+      const permission = ownerOf(candidate);
+      if (!user.permissions.includes(permission)) throw new Refusal(403, "not_allowed", "Only the owner of these examples can decide this.");
       if (candidate.status !== "waiting") throw new Refusal(409, "decided_already", "Someone has decided this already.");
       const { answer, changed_by, changed_at } = candidate;
-      store.putCandidate({ call: id, answer, changed_by, changed_at, status, decided_by: user.id, decided_role: role, decided_at: now() });
-      return { input: candidate.input, answer, checked: status === "confirmed" ? { by: user.id, role } : null };
+      store.putCandidate({ call: id, answer, changed_by, changed_at, status, decided_by: user.id, decided_permission: permission, decided_at: now() });
+      return { input: candidate.input, answer, checked: status === "confirmed" ? { by: user.id, permission } : null };
     });
   }
 
@@ -62,7 +62,7 @@ export function createCandidates({ store, definitionOf, now }) {
     list: (user, { status = "waiting" } = {}) =>
       store
         .candidates()
-        .filter((candidate) => candidate.status === status && user.roles.includes(ownerOf(candidate)))
+        .filter((candidate) => candidate.status === status && user.permissions.includes(ownerOf(candidate)))
         .map(({ call, output, ...rest }) => ({ id: call, given: output, ...rest })),
     // Gives the example as it can join the set, with who checked it.
     confirm: (id, user) => decide(id, "confirmed", user),

@@ -76,7 +76,7 @@ const failed = await engine.recover();
 if (failed.length) onProblem(`These runs couldn't go on: ${failed.join(", ")}`);
 const stopClock = startClock(engine, { onProblem });
 
-const everyRole = [...new Set(flows.flatMap(({ manifest, tools }) => [...(manifest.starts ?? []), manifest.owner, ...manifest.lines.map(({ who }) => who), ...Object.values(tools).flatMap(({ examplesOwner }) => examplesOwner ?? [])]))].filter((role) => role !== "system");
+const everyPermission = [...new Set(flows.flatMap(({ manifest, tools }) => [...(manifest.starts ?? []), manifest.owner, ...manifest.lines.map(({ who }) => who), ...Object.values(tools).flatMap(({ examplesOwner }) => examplesOwner ?? [])]))].filter((permission) => permission !== "system");
 
 // The address has the port in it, and the port is only known once it listens.
 const login = {};
@@ -84,13 +84,13 @@ const mcp = createMcp({ engine, page: readCard(), userOf: (context) => context.h
 const web = createWeb({ engine, onProblem });
 const http = createHttp({ mcp, engine, web, login, onProblem });
 http.listen(port, "127.0.0.1", async () => {
-  Object.assign(login, await orStop(async () => createLogin({ store, address: process.env.FLOWS_ADDRESS || `http://localhost:${http.address().port}`, everyRole: () => everyRole })));
-  // So that a first start can be used at once, it makes one user with every role.
+  Object.assign(login, await orStop(async () => createLogin({ store, address: process.env.FLOWS_ADDRESS || `http://localhost:${http.address().port}`, everyPermission: () => everyPermission })));
+  // So that a first start can be used at once, it makes one user with every permission.
   const firstKey = store.users().length ? null : createUsers({ store }).add("operator", ["all"]);
   console.log(`Flows, ${name}, with ${flows.length} flow${flows.length === 1 ? "" : "s"}.`);
   console.log(`MCP address: ${login.mcpAddress}`);
   console.log(`Web page: ${login.address}/flows`);
-  if (firstKey) console.log(`There was no user yet, so there's one now: operator, with every role.\nIts sign-in key: ${firstKey}\nIt's shown only this once. Keep it to yourself: whoever has it can do what you can.`);
+  if (firstKey) console.log(`There was no user yet, so there's one now: operator, with every permission.\nIts sign-in key: ${firstKey}\nIt's shown only this once. Keep it to yourself: whoever has it can do what you can.`);
   else console.log("People sign in with their key. See them with: npm run user -- list");
   if (live) console.log("This is live. What a run does here is real.");
   if (connections.crm) console.log(`Lead events: http://localhost:${http.address().port}/events/crm`);

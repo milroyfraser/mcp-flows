@@ -241,12 +241,12 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
   }
 
   // The runs a person may hand over: the level allows it, the flow marks steps for it, the run is
-  // open and still theirs to wait for, and they hold the role of every choice they give away.
+  // open and still theirs to wait for, and they hold the permission of every choice they give away.
   const marked = (definition) => handedSteps(definition);
-  // The roles whose marked choices were given away on this run, or null when it wasn't handed over.
+  // The permissions whose marked choices were given away on this run, or null when it wasn't handed over.
   // What is final goes by this whatever the level is now: the level may change back, and a press
   // made without a proof in between must not be the last one before something that can't be undone.
-  const givenOf = (run) => (run.handed_by !== null ? (run.handed_roles ?? []) : null);
+  const givenOf = (run) => (run.handed_by !== null ? (run.handed_permissions ?? []) : null);
   // The same, but only while the level lets the run make those choices by itself.
   const handedOf = (run) => (level === "hand_over" ? givenOf(run) : null);
   function mayHandOver(run, user) {
@@ -259,13 +259,13 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
   // Makes the marked choice at a step of a run that was handed over. Says whether the run moved.
   // A rule still has the last word: when it says no, or fails, the step waits for a person.
   function choose(run, definition, state) {
-    const roles = handedOf(run);
+    const handed = handedOf(run);
     const mark = markOf(state);
-    if (roles === null || !mark || run.wait_until <= now()) return false;
+    if (handed === null || !mark || run.wait_until <= now()) return false;
     const { action, when } = mark;
-    // Only the lines of the roles that were given away, so nothing more happens than the person
+    // Only the lines of the permissions that were given away, so nothing more happens than the person
     // who handed over could have done themselves.
-    const lines = definition.manifest.lines.filter((line) => line.from === run.state && line.action === action && roles.includes(line.who));
+    const lines = definition.manifest.lines.filter((line) => line.from === run.state && line.action === action && handed.includes(line.who));
     // The step's data says that nobody was there, so a rule after it can be more careful.
     const changed = { ...run.data, [run.state]: { ...run.data[run.state], action, without_person: true } };
     let allowed = false;
@@ -314,10 +314,10 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
     return isCard ? "card" : "text";
   }
 
-  const can = (user, role) => user.roles.includes(role);
+  const can = (user, permission) => user.permissions.includes(permission);
   const mayHelp = (run, user) => can(user, definitionOf(run).manifest.owner);
 
-  // The roles a run waits for now. None while a tool works, and none once it has ended.
+  // The permissions a run waits for now. None while a tool works, and none once it has ended.
   function waitsFor(run) {
     if (run.ended_at !== null) return [];
     const { manifest } = definitionOf(run);
@@ -332,23 +332,23 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
     if (partOf(run, user) === null) throw new Refusal(403, "not_allowed", "You can't do this here.");
   }
 
-  // What a person has to do with a run: "for_you" when it waits for one of their roles,
+  // What a person has to do with a run: "for_you" when it waits for one of their permissions,
   // "started" and "finished" for the runs they started, "acted" for a run they made a choice on,
-  // and null when they have no part in it. The flow's owner role is "watching" the rest of its
+  // and null when they have no part in it. Who holds the flow's owner permission is "watching" the rest of its
   // runs: they can cancel any of them, and a run that an event started would otherwise be seen by
   // nobody until it's stuck.
   function partOf(run, user) {
-    let roles = [];
+    let waits = [];
     let owns = false;
     try {
-      roles = waitsFor(run);
+      waits = waitsFor(run);
       owns = mayHelp(run, user);
     } catch (error) {
       if (!(error instanceof Refusal)) throw error;
       // Its version isn't loaded. The owner of the flow's loaded version still watches it.
       owns = [...known.values()].some(({ manifest }) => manifest.flow === run.flow && can(user, manifest.owner));
     }
-    if (roles.some((role) => can(user, role))) return "for_you";
+    if (waits.some((permission) => can(user, permission))) return "for_you";
     if (run.started_by === user.id) return run.ended_at === null ? "started" : "finished";
     if (store.acted(run.id, user.id)) return "acted";
     return owns ? "watching" : null;
@@ -359,7 +359,7 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
       const definition = known.get(`${flow}@${version}`);
       if (!definition) throw new Refusal(404, "no_flow", "There's no such flow.");
       const { manifest } = definition;
-      if (!manifest.starts?.some((role) => can(user, role))) throw new Refusal(403, "not_allowed", "You can't start this flow.");
+      if (!manifest.starts?.some((permission) => can(user, permission))) throw new Refusal(403, "not_allowed", "You can't start this flow.");
       const clean = cleaned(input);
       checkShape(manifest.input, clean);
       // When the person already has an open run about the same thing, that run is the answer.
@@ -392,7 +392,7 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
       const { input } = definition.manifest;
       const clean = cleaned(Object.fromEntries(Object.keys(input).filter((field) => data?.[field] !== undefined).map((field) => [field, data[field]])));
       checkShape(input, clean);
-      // Nobody is behind it, so it runs under a name that has no role and can't press anything.
+      // Nobody is behind it, so it runs under a name that has no permission and can't press anything.
       const who = `event:${connection}`;
       // The event and its run are kept together, so a crash can't lose it or start it twice.
       return store.together(() => {
@@ -508,12 +508,12 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
       const via = pressedBy(run, user, code, true);
       const definition = definitionOf(run);
       const steps = marked(definition);
-      // The roles this person holds on the marked choices, as they are now. Their other roles have
+      // The permissions this person holds on the marked choices, as they are now. Their others have
       // nothing to do with this run, and what they may do later doesn't change the handover.
-      const roles = [...new Set(steps.flatMap(({ state, action }) => definition.manifest.lines.filter((line) => line.from === state && line.action === action && can(user, line.who)).map(({ who }) => who)))];
+      const permissions = [...new Set(steps.flatMap(({ state, action }) => definition.manifest.lines.filter((line) => line.from === state && line.action === action && can(user, line.who)).map(({ who }) => who)))];
       store.together(() => {
-        store.change(id, run.step, { step: run.step + 1, draft: null, handed_by: user.id, handed_roles: roles });
-        store.note(id, { kind: "action", who: user.id, from_state: run.state, name: "hand_over", input: { steps, roles }, via });
+        store.change(id, run.step, { step: run.step + 1, draft: null, handed_by: user.id, handed_permissions: permissions });
+        store.note(id, { kind: "action", who: user.id, from_state: run.state, name: "hand_over", input: { steps, permissions }, via });
       });
       return work(id);
     },
@@ -597,7 +597,7 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
     // code must only go to the card, never to a model.
     //
     // Someone with no part in a run is told there's no such run. While a run is open, someone
-    // it doesn't wait for sees that it waits and for which roles, and nothing from the step.
+    // it doesn't wait for sees that it waits and for what permission, and nothing from the step.
     // How it ended is shown to the person who started it and to anyone who made a choice on it,
     // and `full` says which of the two views this is. `detailed` says whether this person may
     // also read what went in and out of every step: someone who made a choice on a run they
@@ -637,7 +637,9 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
       const canCancel = run.ended_at === null && !run.working && (mayHelp(run, user) || run.started_by === user.id);
       if (canCancel && !actions.some(({ name }) => name === "cancel")) actions.push({ name: "cancel", label: "Cancel", fields: [], final: false, blocked: false });
 
-      const roles = waitsFor(run);
+      // Who the run waits for: the permissions by name, and in the flow's own words for a person.
+      const waits = waitsFor(run);
+      const mays = waits.map((permission) => manifest.permissions[permission]);
       const title = { needs_person: "Needs a person", cancelled: "Cancelled" }[run.state] ?? state.title;
       const status = run.ended_at !== null ? "ended" : run.state === "needs_person" ? "needs_person" : state.type === "work" ? "working" : "waiting";
       return {
@@ -649,7 +651,8 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
           title,
           status,
           group,
-          waits_for: roles,
+          waits_for: waits,
+          waits_for_words: mays,
           handed_over: handedOf(run) !== null,
           // A fact with no value yet is listed without one, so a card can tell what could be filled in.
           fields: card && full ? fields(card.shows).map((field) => (data[field.name] === undefined ? field : { ...field, value: data[field.name] })) : [],
@@ -657,7 +660,7 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
           actions,
           // The values proposed for one of this person's actions, when they are for this step.
           draft: full ? draftOf(run, actions, card) : null,
-          text: full ? (card ? card.text(data) : (run.problem ?? title)) : roles.length ? `Waits for ${roles.join(" or ")}.` : title,
+          text: full ? (card ? card.text(data) : (run.problem ?? title)) : mays.length ? `Waits for someone who may ${mays.join(" or ")}.` : title,
         },
         code: codeOf(run, user),
         full,

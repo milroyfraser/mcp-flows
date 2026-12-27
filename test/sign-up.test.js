@@ -9,7 +9,7 @@ import { createEngine, createMcp, loadFlow, openStore } from "../src/index.js";
 import { taxOn, tools } from "../flows/sign-up/index.js";
 
 const signUp = await loadFlow(`${import.meta.dirname}/../flows/sign-up`);
-const user = { id: "ana", roles: ["customer", "support"] };
+const user = { id: "ana", permissions: ["accounts:sign_up", "accounts:support"] };
 const ana = { name: "Ana Example", email: "ana@example.com", country: "Finland" };
 const DAY = 86_400_000;
 const eur = (cents) => ({ cents, currency: "EUR" });

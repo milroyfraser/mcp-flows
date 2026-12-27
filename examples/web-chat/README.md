@@ -56,7 +56,7 @@ Refund order 1004: 129 euro. It arrived broken.
 4. To change a value, say it: "The kind of reason should be: wrong item". The card shows the new value, and **Save the kind** confirms it.
 5. Press **Pay it back** twice. The card shows the receipt.
 
-The orders are made up: 1001 to 1005. Nothing leaves your computer. You play every role, the clerk and the manager.
+The orders are made up: 1001 to 1005. Nothing leaves your computer. You play every part: the person who asks, and the manager who approves.
 
 ## How it works
 
@@ -120,7 +120,7 @@ They cover the events of a turn, the list of tools for the model, the way of the
 
 ## What isn't built
 
-- **Sign-in.** There is one made-up person, with every role.
+- **Sign-in.** There is one made-up person, with the permissions of every example flow.
 - **Memory.** The chat and the runs are gone when the server stops. A page that is opened again starts a new chat. Its runs are still there: ask "which runs wait for me?".
 - **Other models than Ollama's.**
 - **Files in a message, and approvals.** Converse has them. This example doesn't use them.

@@ -18,10 +18,11 @@ The map holds names and places, never code or sums. `test/fixtures/refund` is a 
 | `flow`, `version` | The name, such as `refund.request`, and a version such as `1.0.0` |
 | `title`, `description` | For people, and for the AI client that offers the flow |
 | `input` | The shape of what a run starts with |
-| `starts` | The roles that may start a run. It can be left out when there's a `starts_on` |
+| `permissions` | Each permission the flow names, with what it lets someone do, such as `{ "refunds:approve": "approve a refund" }`. The words finish the sentence "someone who may ...". Every permission in `starts`, `owner`, a line's `who` and a tool's `examplesOwner` must be here, and nothing else. See [Who may do what](../guide/06-who-may-do-what.md) |
+| `starts` | The permissions that may start a run. It can be left out when there's a `starts_on` |
 | `starts_on` | The event that starts a run, such as `{ "connection": "payments", "event": "payment.failed" }` |
 | `unique` | What a run is about, as a list of field names, such as `["order_id"]`. The same person then has one open run for it. `[]` means one open run for each person. See [One open run for one thing](../guide/05-running-and-waiting.md#one-open-run-for-one-thing) |
-| `owner` | The role that helps a run that's stuck |
+| `owner` | The permission to help a run that's stuck |
 | `start` | The first state |
 | `states` | Each state, by name |
 | `lines` | How a run gets from one state to the next |
@@ -51,7 +52,7 @@ Where the marked choice can lead to a tool that can't be undone, the mark must h
 | Part | Meaning |
 | --- | --- |
 | `from`, `to` | The two states |
-| `who` | A role, or `system` |
+| `who` | A permission, such as `refunds:approve`, or `system` |
 | `action` | For a person: the card's action that moves the run |
 | `rule` | The name of a code function that reads the run's data and gives true or false. A system line must have one. `always` is built in |
 | `limit_exception` | `true` lets a system line lead to a tool that can't be undone. It needs a real rule, and the publisher has to accept it |
@@ -66,7 +67,7 @@ The first line in the file that fits is followed. If none fits, the run goes to 
 - One event starts at most one run, also when it's sent again. So only one flow can want each kind of event.
 - A new run gets the newest version. If that one has no `starts_on`, events don't start the flow any more.
 - The sender gets its answer as soon as the run is kept. It doesn't wait for the work.
-- Nobody is behind such a run. It's started by `event:<connection>`, which has no role, so it can't move a person's line. The `owner` helps when it's stuck.
+- Nobody is behind such a run. It's started by `event:<connection>`, which has no permission, so it can't move a person's line. The `owner` helps when it's stuck.
 
 A connection that gets events has `readEvent({ headers, body })`. `body` is the exact bytes that came in. It gives `{ id, type, data }`, or nothing when the signature isn't right. `connections/fake-payments.js` is an example.
 
@@ -103,11 +104,11 @@ The tool's `prompt` and its data go to the model as two separate messages. The m
 | Part | Meaning |
 | --- | --- |
 | `input`, `answer` | What the tool gets, and the right answer, in the tool's own shapes |
-| `checked` | `{ "by": "kim", "role": "support" }` once a person has said that the answer is right, and `null` until then |
+| `checked` | `{ "by": "kim", "permission": "refunds:support" }` once a person has said that the answer is right, and `null` until then |
 | `hidden` | `true` keeps it from whatever improves the prompt, so the prompt can't be fitted to it. Optional |
 | `note` | Why the example is there. Optional |
 
-The sandbox runs a tool whose examples aren't checked yet. For real use, someone with the role in `examplesOwner` must have checked every one, and the tool needs a `passMark`: the part that must be right, such as `0.9`. Publishing asks the model about every example once more. `npm run score` asks the model about each example, and prints how many answers are the same and which aren't.
+The sandbox runs a tool whose examples aren't checked yet. For real use, someone with the permission in `examplesOwner` must have checked every one, and the tool needs a `passMark`: the part that must be right, such as `0.9`. Publishing asks the model about every example once more. `npm run score` asks the model about each example, and prints how many answers are the same and which aren't.
 
 When a card shows a field straight from a prompt tool, and a person sends another value for it, that's kept as a new example for the owner to confirm or drop. The fields on the card and in the action need the same name for this.
 
@@ -148,11 +149,11 @@ A shape is a flat list of fields. The types are `string` (one line), `text`, `in
 
 | Part | Meaning |
 | --- | --- |
-| `steps` | What happens at each wait. An `action`, with its `data`, and `as` for the role when more than one could press it. Or `"timeout": true`, to let the time run out |
+| `steps` | What happens at each wait. An `action`, with its `data`, and `as` for the permission when more than one could press it. Or `"timeout": true`, to let the time run out |
 | `ends` | The end state, or `needs_person` |
 | `input` | What the run starts with. When only an event can start it, this is the event's data |
 | `gives` | Answers the sandbox wouldn't give. They are used first, in order, and then the tool itself is asked |
-| `handed_over` | `true` hands the run over right after it starts, so its marked steps go on without a person. The walk's giver holds every role the marked choices need, and the owner's |
+| `handed_over` | `true` hands the run over right after it starts, so its marked steps go on without a person. The walk's giver holds every permission the marked choices need, and the owner's |
 
 The walks pass when each one ends where it says. Together they must take every line, let every `on_timeout` happen, use every code tool itself at least once, and let every step marked `without_person` go on without a person once. A line of a marked choice counts as taken when a handed-over run took it by itself, and a person must still make that choice in some walk.
 

@@ -5,8 +5,9 @@
   "title": "Sort a new lead",
   "description": "Reads a new lead, sorts it as hot, normal or no fit, and gives sales a task when it's hot.",
   "input": { "lead": "string" },
+  "permissions": { "leads:handle": "handle a new lead" },
   "starts_on": { "connection": "crm", "event": "lead.created" },
-  "owner": "sales",
+  "owner": "leads:handle",
   "start": "look_up",
   "states": {
     "look_up": { "type": "work", "title": "Look up the lead", "tool": "lead.find", "takes": { "lead": "input.lead" } },

@@ -10,8 +10,8 @@ import { readCard } from "../../../src/card.js";
 import { createEngine, createMcp, loadFlow, openStore, startClock } from "../../../src/index.js";
 
 const root = join(import.meta.dirname, "../../..");
-// One made-up person, with every role, so they can play the clerk and the manager.
-const USER = { id: "you", roles: ["author", "editor", "customer", "support", "clerk", "manager", "operator"] };
+// One made-up person, with the permissions of the example flows, so they can ask for a refund and approve it too.
+const USER = { id: "you", permissions: ["posts:write", "posts:publish", "accounts:sign_up", "accounts:support", "payments:support", "refunds:request", "refunds:approve", "refunds:support"] };
 
 export async function createFlows({ ollama, onProblem = console.error } = {}) {
   const folders = readdirSync(join(root, "flows"), { withFileTypes: true }).filter((one) => one.isDirectory());

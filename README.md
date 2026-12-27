@@ -36,7 +36,7 @@ npm start
 
 It prints two addresses: an MCP address for an AI client, and a web page for your browser. The web page lists the runs, and shows each one's card and history. A card has nothing to type in: the values a step needs come from the chat in your AI client, and you confirm them on the card. So start the flows from an AI client. The web page has no chat yet. [examples/web-chat](examples/web-chat/README.md) is a web page that has one, with a model on your own computer.
 
-The first start also makes a user called `operator`, with every role, and prints its sign-in key once. You sign in with that key at both addresses: on the web page, and in the browser page your AI client opens when you add the MCP address to it. **Keep the key to yourself:** whoever has it can do what you can. See [Who may sign in](#who-may-sign-in) for more people, or for a new key.
+The first start also makes a user called `operator`, with every permission, and prints its sign-in key once. You sign in with that key at both addresses: on the web page, and in the browser page your AI client opens when you add the MCP address to it. **Keep the key to yourself:** whoever has it can do what you can. See [Who may sign in](#who-may-sign-in) for more people, or for a new key.
 
 There are five example flows, all with made-up services that only write to files in `data/sandbox`. Nothing leaves your computer.
 
@@ -90,16 +90,16 @@ Live has its own list of users, so its first start makes its own `operator` and 
 
 ## Who may sign in
 
-There is one list of users and their roles, in the database. A flow's map says which role may start it and which role may press each button, and a person can only do what their roles allow. The history of a run names who did each step.
+There is one list of users and their permissions, in the database. A permission is named like an OAuth scope, such as `refunds:approve`. A flow's map says which permission starts it and which one each button needs, and a person can only do what their permissions allow. The history of a run names who did each step.
 
 ```bash
-npm run user -- add ana editor author
+npm run user -- add ana posts:write posts:publish
 ```
 
 That prints Ana's sign-in key, once. Only a hash of it is kept. The other commands:
 
-- `npm run user -- list` shows everyone and their roles.
-- `npm run user -- roles ana editor` gives Ana other roles. `all` is every role.
+- `npm run user -- list` shows everyone and their permissions.
+- `npm run user -- permissions ana posts:publish` gives Ana other permissions. `all` is every permission.
 - `npm run user -- key ana` makes a new key. The old one stops working, and so does everything that was signed in with it.
 - `npm run user -- stop ana` ends everything of Ana's at once. A new key lets her in again.
 

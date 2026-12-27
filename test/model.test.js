@@ -6,7 +6,7 @@ import { askModel } from "../src/model.js";
 import { pretendOllama } from "./tools/pretend-ollama.js";
 
 const labels = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
-const tool = { description: "Sorts a message.", labels, deterministic: false, model: "ollama/tiny:1b", examplesOwner: "support", examples: [{}], prompt: "Is it urgent?", input: { message: "text" }, output: { level: ["low", "high"] } };
+const tool = { description: "Sorts a message.", labels, deterministic: false, model: "ollama/tiny:1b", examplesOwner: "messages:support", examples: [{}], prompt: "Is it urgent?", input: { message: "text" }, output: { level: ["low", "high"] } };
 const manifest = {
   format: "0.1",
   flow: "test.sort",
@@ -14,8 +14,9 @@ const manifest = {
   title: "Sort",
   description: "Sorts one message.",
   input: { message: "text" },
-  starts: ["clerk"],
-  owner: "clerk",
+  permissions: { "messages:sort": "sort a message", "messages:support": "help with a stuck message" },
+  starts: ["messages:sort"],
+  owner: "messages:sort",
   start: "sort",
   states: { sort: { type: "work", title: "Sort", tool: "message.sort", takes: { message: "input.message" } }, high: { type: "end", title: "High" }, low: { type: "end", title: "Low" } },
   lines: [
@@ -23,7 +24,7 @@ const manifest = {
     { from: "sort", to: "low", who: "system", rule: "always" },
   ],
 };
-const user = { id: "ana", roles: ["clerk"] };
+const user = { id: "ana", permissions: ["messages:sort"] };
 
 // Runs the flow once, with a pretend model that gives this answer.
 async function run(t, { answer = () => ({ level: "high" }), about, message = "Help!", ollama, ...more } = {}) {

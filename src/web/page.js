@@ -124,7 +124,7 @@
     ["watching", "Watching"],
     ["finished", "Finished"],
   ];
-  const rowOf = (run) => make("li", {}, make("a", { href: `#run/${encodeURIComponent(run.id)}` }, make("span", { class: "name", text: `${run.flow}: ${run.title}` }), make("span", { class: `status ${run.status}`, text: STATUS[run.status] ?? run.status }), make("span", { class: "note", text: `Started ${when(run.started_at)} by ${run.started_by}${run.group !== "for_you" && run.waits_for?.length ? `. Waits for ${run.waits_for.join(" or ")}` : ""}` })));
+  const rowOf = (run) => make("li", {}, make("a", { href: `#run/${encodeURIComponent(run.id)}` }, make("span", { class: "name", text: `${run.flow}: ${run.title}` }), make("span", { class: `status ${run.status}`, text: STATUS[run.status] ?? run.status }), make("span", { class: "note", text: `Started ${when(run.started_at)} by ${run.started_by}${run.group !== "for_you" && run.waits_for_words?.length ? `. Waits for someone who may ${run.waits_for_words.join(" or ")}` : ""}` })));
 
   function drawList() {
     const { runs, flows, more, problem, you } = list;

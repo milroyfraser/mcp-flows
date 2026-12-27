@@ -67,16 +67,16 @@ export function createWeb({ engine, onProblem = () => {} }) {
   const html = (text) => ({ status: 200, type: "text/html; charset=utf-8", text, policy });
   const json = (status, value) => ({ status, type: "application/json", text: JSON.stringify(value) });
 
-  const startable = (user) => [...newestOf(engine.flows()).values()].filter(({ manifest }) => manifest.starts?.some((role) => user.roles.includes(role)));
+  const startable = (user) => [...newestOf(engine.flows()).values()].filter(({ manifest }) => manifest.starts?.some((permission) => user.permissions.includes(permission)));
 
   function listed({ run, group }, user) {
     const { id, started_by, started_at, changed_at, ended_at } = run;
     const base = { id, group, started_by, started_at, changed_at, ended_at };
     try {
       const { view } = engine.show(id, user);
-      return { ...base, flow: view.flow, title: view.title, status: view.status, waits_for: view.waits_for };
+      return { ...base, flow: view.flow, title: view.title, status: view.status, waits_for: view.waits_for, waits_for_words: view.waits_for_words };
     } catch {
-      return { ...base, flow: run.flow, title: "Its flow version isn't loaded", status: "unknown", waits_for: [] };
+      return { ...base, flow: run.flow, title: "Its flow version isn't loaded", status: "unknown", waits_for: [], waits_for_words: [] };
     }
   }
 

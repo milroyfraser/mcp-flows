@@ -66,16 +66,50 @@ test("what can't be undone needs a person right before it, or a declared limit",
 });
 
 test("a person or an event can start it, and the event is named in full", () => {
-  const on = (starts_on, starts) => ({ manifest: m }) => Object.assign(m, { starts_on, starts });
+  // Without a person who starts it, the permission to start it isn't used, so it has to go too.
+  const on = (starts_on, starts) => ({ manifest: m }) => {
+    Object.assign(m, { starts_on, starts });
+    if (!starts?.length) delete m.permissions["refunds:request"];
+  };
   const event = { connection: "payments", event: "payment.failed" };
   assert.deepEqual(problemsAfter(on(event)), []);
-  assert.deepEqual(problemsAfter(on(event, ["clerk"])), []);
-  finds(/who can start it, or starts_on/, on(undefined));
-  finds(/who can start it/, on(event, []));
+  assert.deepEqual(problemsAfter(on(event, ["refunds:request"])), []);
+  finds(/permissions that can start it, or starts_on/, on(undefined));
+  finds(/permissions that can start it/, on(event, []));
   for (const odd of [null, "payments", ["payments"]]) finds(/must name a connection and an event/, on(odd));
   for (const connection of [undefined, 5, "", "a/b", ["payments"]]) finds(/name of a connection/, on({ ...event, connection }));
   for (const name of [undefined, 5, " "]) finds(/name of an event/, on({ ...event, event: name }));
   finds(/starts_on: "secret" isn't a part/, on({ ...event, secret: "x" }));
+});
+
+test("every permission is named like a scope, is said in plain words, and is used", () => {
+  const describe = (name, words) => ({ manifest: m }) => (m.permissions[name] = words);
+  // One that a line, the start, the owner or a tool's examples name, without its words.
+  finds(/^The permission "refunds:approve" needs a line in permissions that says what it lets someone do\.$/, ({ manifest: m }) => delete m.permissions["refunds:approve"]);
+  finds(/^The permission "refunds:request" needs a line in permissions/, ({ manifest: m }) => delete m.permissions["refunds:request"]);
+  finds(/^The permission "refunds:support" needs a line in permissions/, ({ manifest: m }) => delete m.permissions["refunds:support"]);
+  finds(/^The permission "refunds:check" needs a line in permissions/, ({ tools: t }) => {
+    const { run, connections, ...rest } = t["orders.find"];
+    t["orders.find"] = { ...rest, deterministic: false, prompt: "Is it known?", examplesOwner: "refunds:check", examples: [{}], model: "ollama/llama3.2" };
+  });
+  for (const words of ["", " ", 5, null]) finds(/"refunds:approve" needs a line in permissions/, describe("refunds:approve", words));
+  // One that has its words, and that nothing uses.
+  finds(/^The permission "refunds:audit" is in permissions, but nothing in the flow uses it\.$/, describe("refunds:audit", "look at every refund"));
+  // A name is a thing, a colon and what may be done with it, in small letters.
+  for (const name of ["manager", "Refunds:approve", "refunds:", ":approve", "refunds approve", "9refunds:approve", `refunds:${"a".repeat(60)}`]) {
+    finds(/can't be a permission\. A permission is in small letters, with a colon, such as refunds:approve\./, (parts, line) => {
+      parts.manifest.permissions[name] = "approve a refund";
+      for (const action of ["pay_out", "rejected", "review", "cool_off"]) line("review", action).who = name;
+      delete parts.manifest.permissions["refunds:approve"];
+    });
+  }
+  assert.deepEqual(problemsAfter((parts, line) => {
+    parts.manifest.permissions = { "refunds:request": "ask", "billing.refunds:approve-large_ones": "approve", "refunds:support": "help" };
+    for (const action of ["pay_out", "rejected", "review", "cool_off"]) line("review", action).who = "billing.refunds:approve-large_ones";
+  }), []);
+  // The server's own lines aren't a permission, and the file has to have the list.
+  finds(/"system" can't be a permission/, describe("system", "do the server's work"));
+  for (const odd of [undefined, null, [], "refunds:approve"]) finds(/^The flow needs permissions: what each permission lets someone do/, ({ manifest: m }) => (m.permissions = odd));
 });
 
 test("every label is set on purpose", () => {
@@ -86,7 +120,7 @@ test("every label is set on purpose", () => {
 test("a prompt tool only reads, has checked examples with an owner, and keeps local data local", () => {
   const prompt = (more) => ({ tools: t }) => {
     const { run, connections, ...rest } = t["orders.find"];
-    t["orders.find"] = { ...rest, deterministic: false, prompt: "Is it known?", examplesOwner: "support", examples: [{}], model: "ollama/llama3.2", ...more };
+    t["orders.find"] = { ...rest, deterministic: false, prompt: "Is it known?", examplesOwner: "refunds:support", examples: [{}], model: "ollama/llama3.2", ...more };
   };
   assert.deepEqual(problemsAfter(prompt({})), []);
   finds(/must be a local one/, prompt({ model: "some/frontier-model" }));
@@ -128,7 +162,7 @@ test("a required field always has a value by the time it's needed", () => {
 });
 
 test("a broken flow is refused with every problem, and odd files don't crash the check", () => {
-  assert.throws(() => defineFlow({ ...manifest, title: "", owner: "" }, { tools, rules, cards }), (error) => error.problems.length === 2);
+  assert.throws(() => defineFlow({ ...manifest, title: "", owner: "" }, { tools, rules, cards }), (error) => error.problems.length === 3);
   assert.throws(() => defineFlow(manifest, { tools, cards, rules: { ...rules, always: () => false } }), /built in/);
   for (const odd of [null, [], {}, { states: [], lines: {} }, { states: { a: null }, lines: [null] }, { states: { a: null }, lines: [{}] }]) assert.throws(() => defineFlow(odd), { code: "flow_has_problems" });
 });
@@ -137,6 +171,8 @@ test("the public part shows the map and the cards, and nothing about how the wor
   const shown = publicPart({ manifest, cards });
   assert.deepEqual(shown.states.review.card.actions.reject, { reason: "text" });
   assert.equal(shown.lines.length, manifest.lines.length);
+  // A line names a permission, and the words for it come along.
+  assert.equal(shown.permissions[shown.lines.find(({ action }) => action === "approve").who], "approve a refund");
   const text = JSON.stringify(shown);
   for (const hidden of ["payments.refund", "orders.find", "isSmall", "takes", "limit_exception"]) assert.ok(!text.includes(hidden), hidden);
 });
