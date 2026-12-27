@@ -37,6 +37,8 @@ Then the same person has one open run for one order.
 - **`"unique": []`** means one open run for each person, whatever it is about.
 - **No `unique`** means any number of runs, as before.
 
+**The lists of runs say it too.** A flow that names what a run is about gets it in every list: "Ask for a refund, order 1004". So an AI client that is asked about the refund for order 1004 opens that run, and not all of them. The person who started the run reads it, the person the run waits for, and anyone who made a choice at a step of theirs. The owner of a flow who only watches a run doesn't.
+
 A few things to know:
 
 - It counts for one person: the one who started the run. Two people can each have an open run for the same order.

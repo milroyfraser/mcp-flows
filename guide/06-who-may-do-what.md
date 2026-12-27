@@ -97,7 +97,12 @@ When people reach the program at another address than `http://localhost:8170`, s
 FLOWS_ADDRESS=https://flows.example.com npm start
 ```
 
-The history of a run names who did each step.
+The history of a run names who did each step. Who reads what went in and out of a step:
+
+- The person the run waits for now reads all of it.
+- The person who started a run reads all of it once the run has ended.
+- Someone who made a choice at a step of theirs keeps what they saw then: every line up to that choice. Later lines say what happened, without the data, and without a question that was put to someone else.
+- The owner of a flow who only watches a run reads what happened, and no data.
 
 ## Permissions and OAuth scopes
 

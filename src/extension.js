@@ -153,10 +153,10 @@ export function flowsExtension({ engine, userOf, onProblem = () => {} }) {
             const base = { run: id, group: kind, startedBy: started_by, startedAt: started_at, changedAt: changed_at, endedAt: ended_at };
             try {
               const { view } = engine.show(id, user);
-              return { ...base, flow: view.flow, title: view.title, status: view.status, waitsFor: view.waits_for, waitsForWords: view.waits_for_words };
+              return { ...base, flow: view.flow, title: view.title, status: view.status, about: view.about, waitsFor: view.waits_for, waitsForWords: view.waits_for_words };
             } catch (error) {
               if (!(error instanceof Refusal && error.code === "version_missing")) throw error;
-              return { ...base, flow: run.flow, title: "Its flow version isn't loaded", status: "unknown", waitsFor: [], waitsForWords: [] };
+              return { ...base, flow: run.flow, title: "Its flow version isn't loaded", status: "unknown", about: [], waitsFor: [], waitsForWords: [] };
             }
           });
           return { runs, more: Math.max(0, all.length - MOST) };
