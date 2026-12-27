@@ -2,6 +2,43 @@
 
 The steps are the build order in the handover document.
 
+## 28 December 2026: no form in the spec, and `hand_over` is no special name where nobody hands over
+
+- The spec no longer asks a client for a small form. Proposed values are shown as labels and values next to the button, and section 8 says it binds only a client that agreed to the extension.
+- Where the level is `ask`, `hand_over` is an action name like any other, and a run that isn't handed over says nothing of it at any door.
+- The history keeps why a handover ended: what was forgotten, a step it came back to, or a run that needed a person. Someone who doesn't see what went wrong is still told that their handover is over.
+- One more test of the refund example: when the small payment finds the order can't be paid any more, the manager can't approve it either.
+
+## 27 December 2026: the refund example without the mark
+
+- `flows/refund-request` no longer has the mark for handing over, the line only an approval by nobody took, the two rules for it, or the three walks. A small and simple refund still pays by itself, by the flow's own rule.
+- The example as it was lives on as `test/fixtures/refund-handover`. The tests of a handover run on that copy, and its walks are walked in the tests.
+- The spec says that a door without a chat can decide but not give values, that a server must keep a history and shows it in its own way, and that fetching a history is left out.
+
+## 27 December 2026: handing over is out of the proposal
+
+**Decided by the owner.** The engine keeps it as an experiment, and nothing in its behaviour changed. The default level is still `ask`.
+
+- `spec/flows.md` now has one behaviour: a step that waits for a person asks one. The levels, the `hand_over` action, `handedOver` and "What a handover covers" are gone from it. "Left out on purpose" says why.
+- The guide and `docs/flow-file.md` keep it in one marked place each: "An experiment in this engine, not part of the proposal".
+- A step from the extension only has `handedOver` on a run that was handed over.
+- In the refund example, a small and simple refund is paid by the flow's own rule (`isSmallAndSimple`, a declared limit). That never needed a handover.
+
+## 27 December 2026: a run that needs a person is no longer handed over
+
+**Works, with tests**
+
+- A handover ends when the run stops and needs a person. "Try again" never keeps one alive, also when the person who handed over presses it.
+- A flow that starts at a marked step no longer says a handover ended on its first move.
+- The web history says why a handover ended: what was forgotten, a step it had let pass, or a run that needed a person.
+- A start with values on an open run whose time has just passed gives that run back, and says why the values weren't proposed.
+- A run that was handed over before the `handed-note` migration loses its first round. That is the safe side, and only the sandbox hands over.
+
+**Written down**
+
+- The spec lists the three endings of a handover, and every refusal of `flows/propose`.
+- Left out on purpose: a level with no person at all, and a way to tell a view that it was drawn again from an old result.
+
 ## 27 December 2026: who a person is
 
 **Written down, no code change**
