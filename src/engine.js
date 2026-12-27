@@ -88,6 +88,18 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
   }
 
   // What a tool or a card is given: only the fields it names, from the places the file says.
+  // What was proposed for one of this person's actions at the run's step now, as a step gives
+  // it. `missing` names the fields that are still needed: the action can't be taken before
+  // that list is empty.
+  function draftOf(run, actions, card) {
+    const { step, action: name, data } = run.draft ?? {};
+    const action = step === run.step && card ? actions.find((one) => one.name === name) : null;
+    if (!action || !Object.hasOwn(card.actions, name)) return null;
+    const shape = card.actions[name];
+    const missing = action.fields.filter((field) => (!Object.hasOwn(data, field.name) || data[field.name] === undefined) && valueProblems({ [field.name]: shape[field.name] }, {}).length).map(({ name: field, label }) => ({ name: field, label }));
+    return { action: name, fields: action.fields.filter((field) => Object.hasOwn(data, field.name) && data[field.name] !== undefined).map((field) => ({ ...field, value: data[field.name] })), missing };
+  }
+
   function taken(data, takes = {}) {
     const given = {};
     for (const [field, paths] of Object.entries(takes)) {
@@ -423,10 +435,16 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
       // What the card shows is the last proposal for this choice, and under that the step's facts.
       const before = run.draft?.step === run.step && run.draft.action === action ? run.draft.data : {};
       const shown = { ...taken(run.data, state.takes), ...before };
-      const given = cleaned(data);
+      const given = data !== null && typeof data === "object" && !Array.isArray(data) ? cleaned(data) : {};
       if (!Object.keys(given).length) throw new Refusal(422, "bad_data", "Give at least one value.");
-      const whole = { ...Object.fromEntries(Object.keys(shape).filter((name) => shown[name] !== undefined).map((name) => [name, shown[name]])), ...given };
-      checkShape(shape, whole);
+      // A shown fact is only taken over where it fits the field of that name.
+      const fits = (name) => Object.hasOwn(shown, name) && shown[name] !== undefined && !valueProblems({ [name]: shape[name] }, { [name]: shown[name] }).length;
+      const whole = { ...Object.fromEntries(Object.keys(shape).filter(fits).map((name) => [name, shown[name]])), ...given };
+      // A part is kept too: "order 1004" now, the amount in the next message. So each value must
+      // fit its field, and the choice can only be made once nothing is missing. See `show`.
+      const unknown = Object.keys(whole).filter((name) => !Object.hasOwn(shape, name));
+      if (unknown.length) throw new Refusal(422, "bad_data", unknown.map((name) => `"${name}" isn't expected here.`).join(" "));
+      checkShape(Object.fromEntries(Object.keys(whole).map((name) => [name, shape[name]])), whole);
       // The history keeps what was chosen, not what was proposed: the press writes the values.
       store.change(id, run.step, { draft: { step: run.step, action, data: whole } });
     },
@@ -605,7 +623,7 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
           problem: full ? run.problem : null,
           actions,
           // The values proposed for one of this person's actions, when they are for this step.
-          draft: full && run.draft?.step === run.step && actions.some(({ name }) => name === run.draft.action) ? { action: run.draft.action, fields: actions.find(({ name }) => name === run.draft.action).fields.filter(({ name }) => run.draft.data[name] !== undefined).map((field) => ({ ...field, value: run.draft.data[field.name] })) } : null,
+          draft: full ? draftOf(run, actions, card) : null,
           text: full ? (card ? card.text(data) : (run.problem ?? title)) : roles.length ? `Waits for ${roles.join(" or ")}.` : title,
         },
         code: codeOf(run, user),
