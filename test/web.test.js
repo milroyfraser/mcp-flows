@@ -11,7 +11,7 @@ import { readPage } from "../src/web.js";
 import { form, letIn, saidBy } from "./tools/sign-in.js";
 
 const refund = await loadFlow(`${import.meta.dirname}/fixtures/refund`);
-const user = { id: "ana", roles: ["clerk", "manager", "operator"] };
+const user = { id: "ana", permissions: ["refunds:request", "refunds:approve", "refunds:support"] };
 
 async function setUp(t, { pay = () => ({ refund_id: "r-1" }), who = user } = {}) {
   const paid = [];
@@ -125,7 +125,7 @@ test("a person sees what they may start, and starts it", async (t) => {
 });
 
 test("someone who may not start a flow doesn't see it, and can't start it", async (t) => {
-  const { get, start } = await setUp(t, { who: { id: "max", roles: ["manager"] } });
+  const { get, start } = await setUp(t, { who: { id: "max", permissions: ["refunds:approve"] } });
   assert.deepEqual((await get("/flows")).flows, []);
   assert.equal((await start()).status, 404);
 });
@@ -138,25 +138,25 @@ test("a person sees only their own runs and the ones that wait for them", async 
     const { status, text } = await web({ method, path, body: body && JSON.stringify(body), user: who });
     return { status, ...JSON.parse(text) };
   };
-  const clerk = { id: "cy", roles: ["clerk"] };
-  const manager = { id: "ben", roles: ["manager"] };
-  const operator = { id: "kim", roles: ["operator"] };
-  const other = { id: "dee", roles: ["clerk"] };
-  const groups = async (who) => (await ask(who, "GET", "/runs")).runs.map(({ group, waits_for }) => [group, waits_for]);
+  const clerk = { id: "cy", permissions: ["refunds:request"] };
+  const manager = { id: "ben", permissions: ["refunds:approve"] };
+  const operator = { id: "kim", permissions: ["refunds:support"] };
+  const other = { id: "dee", permissions: ["refunds:request"] };
+  const groups = async (who) => (await ask(who, "GET", "/runs")).runs.map(({ group, waits_for, waits_for_words }) => [group, waits_for, waits_for_words]);
 
   // The clerk started it, and it waits for the manager. The clerk sees that, and no amount.
   const started = await ask(clerk, "POST", "/flows/test.refund", { input: { order_id: "o-1", amount: { cents: 9000, currency: "EUR" } } });
   const id = started.view.run;
-  assert.deepEqual([started.view.group, started.view.waits_for, started.view.fields, started.view.problem], ["started", ["manager"], [], null]);
-  assert.equal(started.view.text, "Waits for manager.");
+  assert.deepEqual([started.view.group, started.view.waits_for, started.view.fields, started.view.problem], ["started", ["refunds:approve"], [], null]);
+  assert.equal(started.view.text, "Waits for someone who may approve a refund.");
   assert.deepEqual(started.view.actions.map(({ name }) => name), ["cancel"]);
   assert.ok(started.history.every((entry) => !("input" in entry) && !("output" in entry)));
   assert.ok(!JSON.stringify(started.view).includes("9000"));
 
-  assert.deepEqual(await groups(clerk), [["started", ["manager"]]]);
-  assert.deepEqual(await groups(manager), [["for_you", ["manager"]]]);
+  assert.deepEqual(await groups(clerk), [["started", ["refunds:approve"], ["approve a refund"]]]);
+  assert.deepEqual(await groups(manager), [["for_you", ["refunds:approve"], ["approve a refund"]]]);
   // The owner of the flow watches it, and sees no more than the clerk does.
-  assert.deepEqual(await groups(operator), [["watching", ["manager"]]]);
+  assert.deepEqual(await groups(operator), [["watching", ["refunds:approve"], ["approve a refund"]]]);
   assert.deepEqual((await ask(operator, "GET", `/runs/${id}`)).view.fields, []);
   // A press by them is refused, and the refusal says nothing of the run. It does show that the
   // run exists, to someone who already holds its ID: a person with an old card needs to be told
@@ -175,13 +175,13 @@ test("a person sees only their own runs and the ones that wait for them", async 
   assert.ok(card.history.some((entry) => "input" in entry));
   const pressed = await ask(manager, "POST", `/runs/${id}`, { step: card.view.step, action: "approve", code: card.code });
   assert.deepEqual([pressed.status, pressed.view.group, pressed.view.status], [200, "acted", "ended"]);
-  assert.deepEqual(await groups(manager), [["acted", []]]);
+  assert.deepEqual(await groups(manager), [["acted", [], []]]);
   const looked = await ask(manager, "GET", `/runs/${id}`);
   assert.deepEqual([looked.status, looked.view.group, looked.view.status, looked.full], [200, "acted", "ended", true]);
   // What went in and out of the steps is not theirs to read.
   assert.ok(!looked.history.some((entry) => "input" in entry || "output" in entry));
   // How it ended is for the person who started it too.
-  assert.deepEqual(await groups(clerk), [["finished", []]]);
+  assert.deepEqual(await groups(clerk), [["finished", [], []]]);
   const ended = await ask(clerk, "GET", `/runs/${id}`);
   assert.deepEqual([ended.view.status, ended.view.text], ["ended", "Refunded"]);
   assert.ok(ended.history.some((entry) => "input" in entry));
@@ -196,9 +196,9 @@ test("what went wrong at a step is told to the owner, not to the people who watc
     const { status, text } = await web({ method, path, body: body && JSON.stringify(body), user: who });
     return { status, text, ...JSON.parse(text) };
   };
-  const clerk = { id: "cy", roles: ["clerk"] };
-  const manager = { id: "ben", roles: ["manager"] };
-  const operator = { id: "kim", roles: ["operator"] };
+  const clerk = { id: "cy", permissions: ["refunds:request"] };
+  const manager = { id: "ben", permissions: ["refunds:approve"] };
+  const operator = { id: "kim", permissions: ["refunds:support"] };
   const { view } = await ask(clerk, "POST", "/flows/test.refund", { input: { order_id: "o-1", amount: { cents: 9000, currency: "EUR" } } });
   const card = await ask(manager, "GET", `/runs/${view.run}`);
   const pressed = await ask(manager, "POST", `/runs/${view.run}`, { step: card.view.step, action: "approve", code: card.code });
@@ -206,7 +206,7 @@ test("what went wrong at a step is told to the owner, not to the people who watc
 
   // The manager who pressed and the clerk who started it learn that it's stuck, and not why.
   const watching = await ask(clerk, "GET", `/runs/${view.run}`);
-  assert.deepEqual([watching.view.text, watching.view.problem, watching.view.waits_for], ["Waits for operator.", null, ["operator"]]);
+  assert.deepEqual([watching.view.text, watching.view.problem, watching.view.waits_for], ["Waits for someone who may help with a stuck refund.", null, ["refunds:support"]]);
   assert.ok(watching.history.some(({ text }) => text === "Something went wrong at this step."));
   for (const { text } of [pressed, watching]) assert.ok(!text.includes("4242"));
 
