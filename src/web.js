@@ -99,7 +99,7 @@ export function createWeb({ engine, onProblem = () => {} }) {
     // whoever can't answer it reads who the run waited for, as the open step tells them too.
     const placeOf = (full) => (state) => {
       const { type } = own(states, state) ?? {};
-      const whos = [...new Set(definition?.manifest.lines.filter((line) => line.from === state && line.action !== undefined).map(({ who }) => who) ?? [])];
+      const whos = [...new Set(definition?.manifest.lines.filter((line) => line.from === state && line.action !== undefined).map(({ permission }) => permission) ?? [])];
       // A step that waits for nobody, only for its time, is nobody's question.
       if (full || type !== "wait" || !whos.length || whos.some((permission) => user.permissions.includes(permission))) return `to "${titleOf(state)}"`;
       return `on to wait for someone who may ${whos.map((permission) => definition.manifest.permissions[permission]).join(" or ")}`;
