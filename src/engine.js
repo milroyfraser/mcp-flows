@@ -85,17 +85,23 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
   const plain = (value) => (typeof value === "string" ? value.trim().toLowerCase() : value !== null && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, plain(value[key])])) : value);
   const aboutOf = ({ unique }, values) => (Array.isArray(unique) && unique.every((name) => Object.hasOwn(values, name) && values[name] !== undefined) ? JSON.stringify(unique.map((name) => plain(values[name]))) : null);
   // What a run is about, for a person to read: the fields its flow names in `unique`, each with
-  // its label and its value as it was given. Empty while a value isn't there yet.
-  function aboutFor(run, { manifest, views }) {
+  // its label and its value as it was given. Empty while a value isn't there yet. `seen` is the
+  // last line of the history a person saw, when they may read only what was given up to there.
+  function aboutFor(run, { manifest, views }, seen = null) {
     const { unique } = manifest;
     if (!Array.isArray(unique) || !unique.length) return [];
     const inAll = (shape) => unique.every((name) => Object.hasOwn(shape ?? {}, name));
     const given = (values) => Boolean(values) && unique.every((name) => Object.hasOwn(values, name) && values[name] !== undefined);
+    // The step whose view has the choice that gives them, when there is one. Its labels are
+    // used whichever way the values came, so a run reads the same before and after that choice.
+    const step = Object.keys(manifest.states).find((id) => Object.values(views[manifest.states[id].view]?.actions ?? {}).some(inAll));
     // A choice on a view may give them, or the flow's input. What a person chose last counts.
-    const step = Object.keys(manifest.states).find((id) => Object.values(views[manifest.states[id].view]?.actions ?? {}).some(inAll) && given(run.data[id]));
-    const values = step ? run.data[step] : run.data.input;
+    const chosen = step !== undefined && given(run.data[step]);
+    const values = chosen ? run.data[step] : run.data.input;
     if (!given(values)) return [];
-    const labels = step ? views[manifest.states[step].view].labels : undefined;
+    // What was chosen after the last line this person saw isn't theirs to read.
+    if (chosen && seen !== null && store.history(run.id).findLast(({ kind, from_state, input }) => kind === "action" && from_state === step && given(input))?.id > seen) return [];
+    const labels = step === undefined ? undefined : views[manifest.states[step].view].labels;
     const label = (name) => (labels && Object.hasOwn(labels, name) ? labels[name] : name[0].toUpperCase() + name.slice(1).replaceAll("_", " "));
     return unique.map((name) => ({ name, label: label(name), value: values[name] }));
   }
@@ -104,7 +110,7 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
   // such choice: whoever started a run may cancel it without seeing its steps.
   function seenTo(run, user, { manifest }) {
     const theirs = (state) => state === "needs_person" ? can(user, manifest.owner) : manifest.lines.some((line) => line.from === state && line.action !== undefined && can(user, line.who));
-    return store.history(run.id).findLast(({ kind, who, from_state }) => kind === "action" && who === user.id && theirs(from_state))?.id ?? null;
+    return store.actionsBy(run.id, user.id).findLast(({ from_state }) => theirs(from_state))?.id ?? null;
   }
   // What an open run holds: what a person gave, and what is proposed at its step. It holds both
   // until a press settles it, so no two open runs can ever be about the same thing.
@@ -286,18 +292,28 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
   const givenOf = (run) => (run.handed_by !== null ? (run.handed_permissions ?? []) : null);
   // The same, but only while the level lets the run make those choices by itself.
   const handedOf = (run) => (level === "hand_over" ? givenOf(run) : null);
-  // Whether forgetting these steps ends the handover of a run: one of them is the step the run
-  // was at when the person handed it over. What they saw there is gone, and what comes in its
-  // place is something they never saw.
+  // Whether forgetting these steps ends the handover of a run. It does when one of them is the
+  // step the run was at when the person handed it over: what they saw there is gone. It also
+  // does when one of them is a marked step the run has been at since then: the handover had its
+  // round there, and what comes in its place is something nobody looked at.
   function endsHandover(run, forgets) {
     if (run.handed_by === null) return false;
-    const given = store.history(run.id).findLast(({ kind, name, who }) => kind === "action" && name === "hand_over" && who === run.handed_by);
-    return given !== undefined && forgets.includes(given.from_state);
+    const history = store.history(run.id);
+    const given = history.findLast(({ kind, name, who }) => kind === "action" && name === "hand_over" && who === run.handed_by);
+    if (given === undefined) return false;
+    const steps = marked(definitionOf(run)).map(({ state }) => state);
+    return forgets.includes(given.from_state) || forgets.some((step) => steps.includes(step) && history.some(({ id, kind, to_state }) => id > given.id && kind === "move" && to_state === step));
   }
+  // A person hands over what they see: the run waits for them. Before a run has come to a
+  // marked step there is nothing to see yet, and a person may let its first round go on
+  // without them. After that, someone the run doesn't wait for can't hand it over: they would
+  // give away a choice on something they were never shown.
   function mayHandOver(run, user) {
     if (level !== "hand_over" || run.ended_at !== null || run.working || run.handed_by !== null || run.state === "needs_person") return false;
     const definition = definitionOf(run);
     const steps = marked(definition);
+    const reached = () => steps.some(({ state }) => state === run.state) || store.history(run.id).some(({ kind, to_state }) => kind === "move" && steps.some(({ state }) => state === to_state));
+    if (partOf(run, user) !== "for_you" && reached()) return false;
     return steps.length > 0 && steps.every(({ state, action }) => definition.manifest.lines.some((line) => line.from === state && line.action === action && can(user, line.who)));
   }
 
@@ -712,7 +728,7 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
           waits_for_words: mays,
           // What the run is about, for the people who gave it or saw it: the person who started
           // the run, the person it waits for, and anyone who made a choice at a step of theirs.
-          about: run.started_by === user.id || detailed || seen !== null ? aboutFor(run, definition) : [],
+          about: run.started_by === user.id || detailed ? aboutFor(run, definition) : seen !== null ? aboutFor(run, definition, seen) : [],
           handed_over: handedOf(run) !== null,
           // A fact with no value yet is listed without one, so a view can tell what could be filled in.
           fields: defined && full ? fields(defined.shows).map((field) => (data[field.name] === undefined ? field : { ...field, value: data[field.name] })) : [],
