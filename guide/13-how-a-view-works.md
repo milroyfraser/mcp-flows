@@ -136,7 +136,7 @@ Some actions ask for something. In the view above, `save_changes` asks for a tit
 
 1. The view draws the button, switched off, and says what it needs: `"I posted it myself" needs: Where is it?. Tell the assistant.`
 2. The person says it in the chat, in their own words.
-3. The AI client passes the values on with the tool `flows_propose`. That chooses nothing.
+3. The AI client passes the values on with the tool `flows_propose`. That chooses nothing. A client that speaks the extension uses the method `flows/propose`, which does the same. Values the person gave before the run was started go with the start tool itself. See [Starting a run](05-running-and-waiting.md#starting-a-run).
 4. The view shows the values under the name of the choice: "I posted it myself, with:" and then label and value. The button now works.
 5. The person presses it. The press sends exactly the values the view showed.
 

@@ -100,6 +100,21 @@ test("what's published is what was tested, and it can't change after", async (t)
   assert.deepEqual(leftovers(), []);
 });
 
+test("a flow that was published with the old key on its lines is refused, with what to do", async (t) => {
+  const { home, go } = setUp(t);
+  await go();
+  // The copy as it would have been before: "who" on every line, and "system" for the engine's own.
+  const place = join(home, "test.refund/1.0.0");
+  const manifest = JSON.parse(readFileSync(join(place, "flow.json"), "utf8"));
+  manifest.lines = manifest.lines.map(({ permission, ...line }) => ({ ...line, who: permission ?? "system" }));
+  writeFileSync(join(place, "flow.json"), JSON.stringify(manifest));
+  const { fingerprint } = await import("../src/publish.js");
+  const before = openStore({ environment: "live" });
+  t.after(() => before.close());
+  before.addPublished({ flow: "test.refund", version: "1.0.0", fingerprint: fingerprint(place), published_by: "ana", limits: [] });
+  await assert.rejects(loadPublished({ home, store: before }), (error) => error.code === "published_outdated" && /has "who"\. That key is now "permission"/.test(error.message) && /Set the data folder aside to start fresh, then publish again\./.test(error.message));
+});
+
 test("nothing is published when a check fails", async (t) => {
   const { folder, home, store, go, leftovers } = setUp(t);
   await assert.rejects(go({ acceptLimits: false }), (error) => error.code === "limits_not_accepted" && /look_up to pay_out, when isSmall/.test(error.message));
@@ -134,7 +149,7 @@ test("a prompt tool goes live only with checked examples and enough right answer
   };
   writeFileSync(
     join(folder, "flow.json"),
-    JSON.stringify({ format: "0.1", flow: "test.sort", version: "1.0.0", title: "Sort", description: "Sorts.", input: { words: "string" }, permissions: { "words:sort": "sort words", "words:check": "check the examples" }, starts: ["words:sort"], owner: "words:check", start: "sort", states: { sort: { type: "work", title: "Sort", tool: "words.sort", takes: { words: "input.words" } }, done: { type: "end", title: "Done" } }, lines: [{ from: "sort", to: "done", who: "system", rule: "always" }] }),
+    JSON.stringify({ format: "0.1", flow: "test.sort", version: "1.0.0", title: "Sort", description: "Sorts.", input: { words: "string" }, permissions: { "words:sort": "sort words", "words:check": "check the examples" }, starts: ["words:sort"], owner: "words:check", start: "sort", states: { sort: { type: "work", title: "Sort", tool: "words.sort", takes: { words: "input.words" } }, done: { type: "end", title: "Done" } }, lines: [{ from: "sort", to: "done", rule: "always" }] }),
   );
   writeFileSync(join(folder, "walks.json"), JSON.stringify([{ name: "sorted", input: { words: "a" }, gives: { "words.sort": [{ level: "low" }] }, steps: [], ends: "done" }]));
   const alwaysLow = async () => ({ output: { level: "low" } });
