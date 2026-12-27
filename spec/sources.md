@@ -41,7 +41,7 @@ The claims about the engine come from the code on the branch `claude/mcp-flows-s
 - `src/map.js`: what is checked before a flow loads, and which actions are final.
 - `src/engine.js`: runs, steps, the proof (`codeOf`, `pressedBy`), and every check on a call.
 - `src/manifest.js`: versions, and the public part.
-- `src/mcp.js` and `src/card/page.js`: the tools and the MCP App card.
+- `src/mcp.js` and `src/view/page.js`: the tools and the MCP App view.
 - `src/extension.js`: the `flows/` methods.
 - `src/web.js`: the web page that draws the same step with no model.
 - `src/login.js`: sign-in with OAuth.

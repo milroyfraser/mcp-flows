@@ -4,6 +4,8 @@ These were open questions. Milroy decided all nine on 25 December 2026. Each kee
 
 Decided is not built. The spec has the SEP headings of Q8 since 26 December 2026. What the engine doesn't do yet is at the end of [flows.md](flows.md).
 
+Decided on 27 December 2026: a card is called a view, as in MCP Apps. The questions below use the new word.
+
 ## Q1. The extension's ID
 
 MCP wants `{prefix}/{name}`, and says the prefix should be the reversed name of a domain the author owns. `io.modelcontextprotocol` is kept for official extensions. The ID stays the same while an extension is experimental; a `revision` in its settings carries breaking changes [S5] [S7].
@@ -16,19 +18,19 @@ MCP wants `{prefix}/{name}`, and says the prefix should be the reversed name of 
 
 **Decided on 25 December 2026:** `io.github.milroyfraser/flows`. The prefix belongs to Milroy and to no organization, because the proposal comes from the personal account. It is what the draft uses.
 
-## Q2. Fixed card types, or the MCP App card
+## Q2. Fixed view types, or the MCP App view
 
-Today one MCP App page from the server draws every card. The idea from the call: a few fixed kinds of card, drawn by the client and kept up to date beside the chat.
+Today one MCP App page from the server draws every view. The idea from the call: a few fixed kinds of view, drawn by the client and kept up to date beside the chat.
 
 | Option | For | Against |
 | --- | --- | --- |
 | A. The client draws the step from data (the draft) | No server HTML to trust. The client knows which press is a person's. Looks at home in every client. Works where MCP Apps doesn't | Every client has to build it. Less freedom |
-| B. Keep the MCP App card only | Built and tested. MCP Apps is a Stable extension [S12] | The proof lives in a server page inside a frame. The client can't tell a step from any other app |
+| B. Keep the MCP App view only | Built and tested. MCP Apps is a Stable extension [S12] | The proof lives in a server page inside a frame. The client can't tell a step from any other app |
 | C. Both: A when the client names the extension, B as the fallback | Works everywhere from day one | Two ways to keep right |
 
 **Decided on 25 December 2026:** C. It is what the draft says. The two ways to draw a step have to stay in step with each other, and only the client's way gives the strong proof of a press.
 
-On "a few card types": the step data already has what the call named. `fields` is the label and value in two columns, `text` is the summary, and `actions` are the simple choices. So the draft has one kind of step with three parts, not several card types. Adding a `kind` later is easy. Taking one away is not.
+On "a few view types": the step data already has what the call named. `fields` is the label and value in two columns, `text` is the summary, and `actions` are the simple choices. So the draft has one kind of step with three parts, not several view types. Adding a `kind` later is easy. Taking one away is not.
 
 ## Q3. Flows of their own on the wire, or one tool per flow as built
 
@@ -154,7 +156,7 @@ What is built: the author can write one automatic way to a tool that can't be un
 
 | Option | For | Against |
 | --- | --- | --- |
-| A. Fixed levels, such as test and production | Easy to explain and to show on one card | Two levels won't fit every flow. Who says what "production" is |
+| A. Fixed levels, such as test and production | Easy to explain and to show on one view | Two levels won't fit every flow. Who says what "production" is |
 | B. Whoever installs sets it for each risky step | Fits every case | Many switches. Easy to switch off one too many |
 | C. Only the author decides, as built | One place to look. Tested with the flow | The same flow can't be free in a test and careful in production |
 
