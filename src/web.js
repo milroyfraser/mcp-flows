@@ -1,15 +1,15 @@
 // The web page: the second door to the same runs, for a person with no AI client. It lists the
-// runs, shows a run's card and history, and sends the card's buttons to the engine.
+// runs, shows a run's view and history, and sends the view's buttons to the engine.
 //
-// There's no model on this side, so the card's code may go to the page. A person signs in
+// There's no model on this side, so the view's code may go to the page. A person signs in
 // here with their key, in the browser (login.js), so nothing an AI client holds opens it.
 //
 // These come after /flows:
 //
 //   GET  /                  the page
-//   GET  /card              the card's page, which the page puts in a frame
+//   GET  /view              the view's page, which the page puts in a frame
 //   GET  /runs              the newest runs
-//   GET  /runs/<run>        a run: its card, the card's code and its history
+//   GET  /runs/<run>        a run: its view, the view's code and its history
 //   POST /runs/<run>        a press: { step, action, data, code }
 //   GET  /flows         the flows this person may start
 //   POST /flows/<name>  starts one: { input }
@@ -17,7 +17,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { readCard } from "./card.js";
+import { readView } from "./view.js";
 import { press } from "./engine.js";
 import { newestOf } from "./manifest.js";
 import { Refusal } from "./refusal.js";
@@ -32,7 +32,7 @@ export const readPage = () => `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Flows</title>
 <style>
-${read("card/page.css")}${read("web/page.css")}</style>
+${read("view/page.css")}${read("web/page.css")}</style>
 </head>
 <body>
 <main id="page"></main>
@@ -43,27 +43,33 @@ ${read("web/page.js")}</script>
 `;
 
 // Only the scripts and the styles of these pages themselves may run, and nothing from outside.
-// The card's frame is filled by the page, so the page's rules count there too.
+// The view's frame is filled by the page, so the page's rules count there too.
 const marks = (pages, tag) => pages.flatMap((html) => [...html.matchAll(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, "g"))].map(([, text]) => `'sha256-${createHash("sha256").update(text).digest("base64")}'`)).join(" ");
 export const policyOf = (...pages) => `default-src 'none'; script-src ${marks(pages, "script")}; style-src ${marks(pages, "style")}; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 
 const words = (name) => name[0].toUpperCase() + name.slice(1).replaceAll("_", " ");
 
 // One step of the history, in a sentence.
-function lineOf({ kind, who, name, to_state: to, problem, model, via }, titleOf) {
+// A choice is named by the words on its button, not by its name in the file.
+// A move that forgot steps says which, and whether a handover ended with it.
+function lineOf({ kind, who, name, from_state: from, to_state: to, problem, model, via, input }, placeOf, labelOf, namesOf) {
   if (kind === "start") return `${who} started it${name ? `, on ${name}` : ""}.`;
-  if (kind === "action" && who === "system") return `Chose "${name}" by itself, because the run was handed over.`;
-  if (kind === "action") return `${who} chose "${name}", ${via === "card" ? "on the card" : "as text passed on by a model"}.`;
+  if (kind === "action" && who === "system") return `Chose "${labelOf(from, name)}" by itself, because the run was handed over.`;
+  if (kind === "action") return `${who} chose "${labelOf(from, name)}", ${via === "view" ? "on the view" : "as text passed on by a model"}.`;
   if (kind === "move" && to === "cancelled") return `${who} cancelled it.`;
-  if (kind === "move") return `${name === "on_timeout" ? "Nobody answered in time, so it went" : "Went"} to "${titleOf(to)}".`;
+  if (kind === "move") {
+    const forgot = Array.isArray(input?.forgot) && input.forgot.length ? ` What ${namesOf(input.forgot)} gave before no longer counts.` : "";
+    const over = input?.handover_ended ? " The run no longer goes on without a person: the handover covered what was forgotten." : "";
+    return `${name === "on_timeout" ? "Nobody answered in time, so it went" : "Went"} ${placeOf(to)}.${forgot}${over}`;
+  }
   if (kind === "tool" && !problem) return `${name} did its work${model ? `, with ${model}` : ""}.`;
   return problem;
 }
 
 export function createWeb({ engine, onProblem = () => {} }) {
   const page = readPage();
-  const card = readCard();
-  const policy = policyOf(page, card);
+  const viewPage = readView();
+  const policy = policyOf(page, viewPage);
   const html = (text) => ({ status: 200, type: "text/html; charset=utf-8", text, policy });
   const json = (status, value) => ({ status, type: "application/json", text: JSON.stringify(value) });
 
@@ -82,14 +88,29 @@ export function createWeb({ engine, onProblem = () => {} }) {
 
   function opened(id, user) {
     const run = engine.run(id);
-    const states = engine.flows().find(({ manifest }) => manifest.flow === run.flow && manifest.version === run.version)?.manifest.states ?? {};
-    const titleOf = (state) => states[state]?.title ?? { needs_person: "Needs a person", cancelled: "Cancelled" }[state] ?? state;
+    const definition = engine.flows().find(({ manifest }) => manifest.flow === run.flow && manifest.version === run.version);
+    const states = definition?.manifest.states ?? {};
+    // The words of a choice at a step: the view's own label, or the name with spaces. The three
+    // choices every run has keep the words their buttons have.
+    const own = (from, name) => (from && Object.hasOwn(from, name) ? from[name] : undefined);
+    const labelOf = (state, action) => own(definition?.views[own(states, state)?.view]?.labels, action) ?? own({ try_again: "Try again", hand_over: "Let it run without me" }, action) ?? words(action);
+    const titleOf = (state) => own(states, state)?.title ?? own({ needs_person: "Needs a person", cancelled: "Cancelled" }, state) ?? state;
+    // Where a move went. A step that waits for someone else is a question to that person, so
+    // whoever can't answer it reads who the run waited for, as the open step tells them too.
+    const placeOf = (full) => (state) => {
+      const { type } = own(states, state) ?? {};
+      const whos = [...new Set(definition?.manifest.lines.filter((line) => line.from === state && line.action !== undefined).map(({ who }) => who) ?? [])];
+      if (full || type !== "wait" || whos.some((permission) => user.permissions.includes(permission))) return `to "${titleOf(state)}"`;
+      return `on to wait for someone who may ${whos.map((permission) => definition.manifest.permissions[permission]).join(" or ")}`;
+    };
+    // The steps a move forgot, by their titles. Someone who doesn't see the steps reads only that there were some.
+    const namesOf = (full) => (steps) => (full ? steps.map((step) => `"${titleOf(step)}"`).join(", ") : "earlier steps");
     // What went in and out of each step is for the people who see the step itself.
     const historyFor = (full) =>
       engine.history(id).map((entry) => {
         const { id: number, at, kind, input, output, model, cost, ms } = entry;
         // What went wrong can quote what a tool was given, so it's part of the step.
-        const line = { id: number, at, kind, text: !full && entry.problem ? "Something went wrong at this step." : lineOf(entry, titleOf) };
+        const line = { id: number, at, kind, text: !full && entry.problem ? "Something went wrong at this step." : lineOf(entry, placeOf(full), labelOf, namesOf(full)) };
         return full ? { ...line, input, output, model, cost, ms } : line;
       });
     try {
@@ -104,7 +125,7 @@ export function createWeb({ engine, onProblem = () => {} }) {
 
   async function answer(method, path, body, user) {
     if (method === "GET" && (path === "" || path === "/")) return html(page);
-    if (method === "GET" && path === "/card") return html(card);
+    if (method === "GET" && path === "/view") return html(viewPage);
     const [, kind, name] = /^\/(runs|flows)(?:\/([^/]+))?$/.exec(path) ?? [];
     if (!kind || (method === "POST" && !name)) throw new Refusal(404, "not_found", "There's no such page.");
     const id = name && decodeURIComponent(name);

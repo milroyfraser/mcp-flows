@@ -3,7 +3,7 @@
 //
 //   { "name": "Approved", "input": { ... }, "steps": [{ "action": "approve" }], "ends": "done" }
 //
-// A step is a press on a card, with `data` when it needs some and `as` when more than one permission
+// A step is a press on a view, with `data` when it needs some and `as` when more than one permission
 // could press it, or { "timeout": true }, to let the time of a wait run out. `gives` makes a tool
 // answer something the sandbox wouldn't, such as a payment that isn't in yet:
 //
