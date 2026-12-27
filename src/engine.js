@@ -84,15 +84,15 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
   // order are the same thing.
   const plain = (value) => (typeof value === "string" ? value.trim().toLowerCase() : value !== null && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, plain(value[key])])) : value);
   const aboutOf = ({ unique }, values) => (Array.isArray(unique) && unique.every((name) => Object.hasOwn(values, name) && values[name] !== undefined) ? JSON.stringify(unique.map((name) => plain(values[name]))) : null);
-  // What an open run is about now: what a person gave, or else what is proposed at its step.
-  // The second is read from the proposal as it stands, so it is never out of date.
-  const aboutNow = (run, manifest) => run.unique_key ?? (run.draft?.step === run.step ? aboutOf(manifest, run.draft.data) : null);
+  // What an open run holds: what a person gave, and what is proposed at its step. It holds both
+  // until a press settles it, so no two open runs can ever be about the same thing.
+  const holds = (run, manifest, key) => run.unique_key === key || (run.draft?.step === run.step && aboutOf(manifest, run.draft.data) === key);
   // Another open run that this person started, of this flow, about the same thing. A run whose
   // version isn't loaded can't be opened, so it doesn't count. A run that an event started has
   // no person behind it, and the event's own ID keeps it single.
   function openAbout(flow, person, key, not = null) {
     if (key === null || person.startsWith("event:")) return null;
-    return store.openBy(flow, person).find((run) => run.id !== not && known.has(`${run.flow}@${run.version}`) && aboutNow(run, definitionOf(run).manifest) === key) ?? null;
+    return store.openBy(flow, person).find((run) => run.id !== not && known.has(`${run.flow}@${run.version}`) && holds(run, definitionOf(run).manifest, key)) ?? null;
   }
   // The same person can't have two open runs about the same thing. A run the asker has a part
   // in is named, so they can go on with it.

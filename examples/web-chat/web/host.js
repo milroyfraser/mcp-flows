@@ -32,7 +32,8 @@ export function createHost({ send, call, resize, open, theme = "light" }) {
       if (message?.jsonrpc !== "2.0" || message.method === undefined) return;
       const { id, method, params } = message;
       if (method === "ui/initialize") {
-        // No `updateModelContext`: the server tells the model what a press led to. See server/chat.js.
+        // What the card says to the model and in the chat isn't used here: the server tells the
+        // model what a press led to. See server/chat.js.
         post({ id, result: { protocolVersion: "2026-01-26", hostInfo: { name: "mcp-flows-web-chat", version: "0.1.0" }, hostCapabilities: {}, hostContext: { theme } } });
       } else if (method === "ui/notifications/initialized") {
         ready = true;

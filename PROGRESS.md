@@ -13,7 +13,10 @@ Found in the first try in a real AI client: asking for the same refund in a seco
 - The refund and the sign-up examples use it.
 - Also from that try: a part of what a choice needs is kept, and the step tells the model how each value is written.
 
-**Not tried yet:** in a real AI client.
+- The refund example takes the order at the start, so "a refund for order 1004" opens the run that is there.
+- From the second try: a card's buttons are off until it has asked where the run is, and a press is said in the chat so the assistant answers.
+
+**Tried in a real AI client:** a second ask found the open run, and the press sent the request to the manager. Not tried there yet: the order at the start, and the two card changes.
 
 **Left open:** it counts for one person. Whether it should count across people is not decided.
 

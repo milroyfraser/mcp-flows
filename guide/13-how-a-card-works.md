@@ -190,12 +190,15 @@ A refusal is shown in a red line above the buttons, in the server's words.
 
 A card can be old. A client shows it again when someone opens an old chat, and a run can move while a card is open. So:
 
-- Every card asks the server where the run is, as soon as it opens, and draws that.
+- Every card asks the server where the run is, as soon as it opens, and draws that. Until the answer is there, its buttons are off. When no answer comes, they stay off, and the card says: "This card couldn't check where the run is now. Ask the assistant to open it again."
 - A press on a card from an earlier step is refused: "This card is from an earlier step. Open the run again." The card then gets the run's step now.
 - A press after the time limit is refused: "The time for this card has passed."
 - When the run has gone on to someone else, the facts and buttons go: "This run has moved on. It's no longer with you."
 
-After a press that worked, the card tells the model what happened, in words, when the client allows it. The code is never part of that.
+After a press that worked, the card does two things, when the client allows them:
+
+- It tells the model what happened, in words. The code is never part of that.
+- It says in the chat what the person did: `I pressed "Approve" on the card.` So the assistant answers at once, and the chat keeps a line of what was pressed. A client may ask the person before it lets a card say something.
 
 ## What a card can't do
 

@@ -113,3 +113,34 @@ test("two people's runs never clash, whatever the value", async () => {
   await reject(mine, manager);
   await reject(theirs, manager);
 });
+
+test("the refund example takes the order at the start, so a second ask opens the run that is there", async () => {
+  const request = await loadFlow(`${import.meta.dirname}/../flows/refund-request`);
+  const engine = createEngine({ store: openStore({ environment: "sandbox" }), flows: [request], environment: { name: "sandbox", connections: { orders: {}, payments: {} } } });
+  const begin = (input) => engine.start({ flow: "refund.request", version: "1.0.0", input, user: clerk });
+
+  const first = await begin({ order_id: "1004" });
+  // The card shows the order, and a proposal for the rest takes it over.
+  assert.deepEqual(engine.show(first.id, clerk).view.fields.map(({ name, value }) => [name, value]), [["order_id", "1004"]]);
+  engine.propose({ run: first.id, step: first.step, action: "send", data: { amount: eur(7000) }, user: clerk });
+  const { draft } = engine.show(first.id, clerk).view;
+  assert.deepEqual([draft.fields.map(({ name }) => name), draft.missing.map(({ name }) => name)], [["order_id", "amount"], ["reason"]]);
+
+  // The same ask again: no new run, and no refusal.
+  const again = await begin({ order_id: "1004" });
+  assert.deepEqual([again.id, again.already], [first.id, true]);
+  // Without an order the start can't know, as before.
+  const blank = await begin({});
+  assert.notEqual(blank.id, first.id);
+
+  // The person changes their mind about the order: the proposal says what the run is about now.
+  engine.propose({ run: first.id, step: first.step, action: "send", data: { order_id: "1005" }, user: clerk });
+  assert.equal((await begin({ order_id: "1005" })).id, first.id);
+  // Until the press, the run holds both orders, so no second run can take either.
+  assert.throws(() => engine.propose({ run: blank.id, step: blank.step, action: "send", data: { order_id: "1004" }, user: clerk }), { code: "already_open" });
+  assert.equal((await begin({ order_id: "1004" })).id, first.id);
+  // The press settles it: the run is about 1005, and 1004 is free again.
+  await engine.act({ run: first.id, step: first.step, action: "send", data: { order_id: "1005", amount: eur(7000), reason: "I changed my mind." }, code: engine.show(first.id, clerk).code, user: clerk }).catch(() => {});
+  assert.equal(engine.run(first.id).unique_key, '["1005"]');
+  engine.propose({ run: blank.id, step: blank.step, action: "send", data: { order_id: "1004" }, user: clerk });
+});

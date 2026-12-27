@@ -7,7 +7,8 @@
 (() => {
   const CODE = "mcp-flows/code";
   const root = document.getElementById("card");
-  const held = { view: null, code: null, phase: "loading", notice: "", busy: false, host: {} };
+  // `checking` is true until the server has said where the run is now: until then the buttons are off.
+  const held = { view: null, code: null, phase: "loading", notice: "", busy: false, checking: false, host: {} };
 
   /* ---------- Talking to the client ---------- */
 
@@ -78,6 +79,7 @@
   // card always asks where the run is now.
   async function first(result) {
     if (!take(result)) return left(result) || fail(refusal(result));
+    held.checking = true;
     draw();
     await refresh();
   }
@@ -87,10 +89,13 @@
       const result = await call("flows_open", { run });
       // Someone pressed a button while this was on its way.
       if (held.busy || held.view.run !== run || held.view.step !== step) return;
+      if (held.checking) Object.assign(held, { checking: false, notice: "" });
       if (take(result)) draw();
-      else left(result);
+      else if (!left(result)) draw();
     } catch {
-      // The card it has still works, or the server will say why not.
+      // Nobody can say where the run is, so a button here may be an old one. They stay off.
+      if (held.checking) held.notice = "This card couldn't check where the run is now. Ask the assistant to open it again.";
+      draw();
     }
   }
 
@@ -102,7 +107,7 @@
     let outdated = false;
     try {
       const result = await call("flows_press", { run, step, action: action.name, ...(Object.keys(data).length ? { data } : {}), code: held.code ?? "" });
-      if (take(result)) tell(result);
+      if (take(result)) tell(result, action);
       else {
         held.notice = refusal(result);
         outdated = ["outdated_card", "run_moved", "too_late"].includes(result?.structuredContent?.refused);
@@ -113,12 +118,18 @@
     }
     held.busy = false;
     draw();
-    if (outdated) await refresh();
+    // A card that came in while the press was on its way still has to be checked.
+    if (outdated || held.checking) await refresh();
   }
 
   // Lets the model know what happened, in the words meant for it. The code stays here.
-  function tell(result) {
-    if (held.host.updateModelContext) ask("ui/update-model-context", { content: result.content }).catch(() => {});
+  // Then it says in the chat what the person did, so the assistant answers without being asked.
+  // A client that knows neither says no, and the card goes on.
+  function tell(result, action) {
+    const said = { type: "text", text: `I pressed "${action.label}" on the card.` };
+    ask("ui/update-model-context", { content: result.content }).catch(() => {});
+    // MCP Apps writes the content as one block. A client that wants a list gets a list.
+    ask("ui/message", { role: "user", content: said }).catch(() => ask("ui/message", { role: "user", content: [said] }).catch(() => {}));
   }
 
   /* ---------- Values ---------- */
@@ -268,7 +279,7 @@
     };
     const settle = () => {
       for (const { button, action } of buttons) {
-        button.disabled = held.busy || action.blocked || !ready(action) || (action.final && !held.code);
+        button.disabled = held.busy || held.checking || action.blocked || !ready(action) || (action.final && !held.code);
         // A button that is switched off says why, in its own tip and in the note.
         button.title = action.blocked ? "Not possible as things stand." : !ready(action) ? "Needs something from you first. Tell the assistant." : "";
       }
