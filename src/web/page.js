@@ -136,7 +136,10 @@
     ["watching", "Watching"],
     ["finished", "Finished"],
   ];
-  const rowOf = (run) => make("li", {}, make("a", { href: `#run/${encodeURIComponent(run.id)}` }, make("span", { class: "name", text: run.group !== "for_you" && run.status === "waiting" ? run.flow : `${run.flow}: ${run.title}` }), make("span", { class: `status ${run.status}`, text: STATUS[run.status] ?? run.status }), make("span", { class: "note", text: `Started ${when(run.started_at)} by ${run.started_by}${run.group !== "for_you" && run.waits_for_words?.length ? `. Waits for someone who may ${run.waits_for_words.join(" or ")}` : ""}` })));
+  // What a run is about, where its flow says so: ", order 1004".
+  const saidOf = (value) => (value !== null && typeof value === "object" ? (Number.isInteger(value.cents) && typeof value.currency === "string" ? `${(value.cents / 100).toFixed(2)} ${value.currency}` : JSON.stringify(value)) : String(value));
+  const aboutOf = (run) => (run.about ?? []).map(({ label, value }) => `, ${label[0].toLowerCase()}${label.slice(1)} ${saidOf(value)}`).join("");
+  const rowOf = (run) => make("li", {}, make("a", { href: `#run/${encodeURIComponent(run.id)}` }, make("span", { class: "name", text: `${run.flow}${aboutOf(run)}${run.group !== "for_you" && run.status === "waiting" ? "" : `: ${run.title}`}` }), make("span", { class: `status ${run.status}`, text: STATUS[run.status] ?? run.status }), make("span", { class: "note", text: `Started ${when(run.started_at)} by ${run.started_by}${run.group !== "for_you" && run.waits_for_words?.length ? `. Waits for someone who may ${run.waits_for_words.join(" or ")}` : ""}` })));
 
   function drawList() {
     const { runs, flows, more, problem, you } = list;

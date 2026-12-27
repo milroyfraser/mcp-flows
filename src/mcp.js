@@ -43,6 +43,10 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
   const names = offered.map(({ manifest }) => toolNameOf(manifest.flow));
   if (new Set(names).size !== names.length) throw new Refusal(422, "names_clash", "Two flows would get the same tool name.");
 
+  // What a run is about, in a few words: "order 1004". Money is said as an amount.
+  const said = (value) => (value !== null && typeof value === "object" ? (Number.isInteger(value.cents) && typeof value.currency === "string" ? `${(value.cents / 100).toFixed(2)} ${value.currency}` : JSON.stringify(value)) : String(value));
+  const aboutWords = (about = []) => about.map(({ label, value }) => `, ${label[0].toLowerCase()}${label.slice(1)} ${said(value)}`).join("");
+
   // A client that names the flows extension but doesn't say it keeps the proof from the model
   // gets no proof here either. See section 3 of spec/flows.md.
   function shown(id, user, context, already = false) {
@@ -63,7 +67,7 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
     // read as their own, so they get who the run waits for, which is all their `text` says.
     const theirs = view.group !== "for_you" && view.status === "waiting";
     const waits = view.waits_for_words.length ? `waits for someone who may ${view.waits_for_words.join(" or ")}` : "waiting";
-    const words = [already && "The person already has an open run for this. No new one was started: this is the open one, where it was left. Tell them so.", theirs ? `${view.flow}: ${waits}.` : `${view.flow}: ${view.title}`, (!theirs || !view.waits_for_words.length) && view.text, choices.length && `The person can choose:\n${choices.join("\n")}\nWait for them. Don't choose for them.`, proposed, `Run ${view.run}, step ${view.step}.`];
+    const words = [already && "The person already has an open run for this. No new one was started: this is the open one, where it was left. Tell them so.", theirs ? `${view.flow}: ${waits}.` : `${view.flow}: ${view.title}`, (!theirs || !view.waits_for_words.length) && view.text, choices.length && `The person can choose:\n${choices.join("\n")}\nWait for them. Don't choose for them.`, proposed, "A view that is drawn shows all of this, also when the person only asked what is happening. Say in one line where the run stands and what they can do next. Never restate a value the view shows.", `Run ${view.run}, step ${view.step}.`];
     return { content: [{ type: "text", text: words.filter(Boolean).join("\n\n") }, inText({ view })], structuredContent: { view }, ...(said && said.proof !== true ? {} : { _meta: { [CODE]: code } }) };
   }
 
@@ -97,7 +101,7 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
     }
     const server = new McpServer(
       { name: NAME, version: VERSION },
-      { instructions: "These tools run flows: fixed steps that an AI client follows. Some steps need a person. A run stops at a view when a person has to decide. Never decide for the person. A client that draws the view already shows them its values and its choices, so don't list those again: say in one short line what waits for them. Only where no view is drawn, tell them what it says and what they can choose. A view has no boxes to type in. When a choice needs values, ask the person in the chat, pass what they said with flows_propose, and let them confirm on the view. Never make values up. Choices marked \"only on the view\" can't be passed on as text." , extensions: [flowsExtension({ engine, userOf, onProblem })] },
+      { instructions: "These tools run flows: fixed steps that an AI client follows. Some steps need a person. A run stops at a view when a person has to decide. Never decide for the person. A client that draws the view already shows them its values and its choices. The view is the answer, also when they ask what is happening with a run: say in one short line where the run stands and what they can do next, and never restate a value the view shows. Only where no view is drawn, tell them what it says and what they can choose. A view has no boxes to type in. When a choice needs values, ask the person in the chat, pass what they said with flows_propose, and let them confirm on the view. Never make values up. Choices marked \"only on the view\" can't be passed on as text." , extensions: [flowsExtension({ engine, userOf, onProblem })] },
     );
     server.registerResource("view", VIEW, { mimeType: VIEW_TYPE, description: "Shows the view of a run." }, async () => ({ contents: [{ uri: VIEW, mimeType: VIEW_TYPE, text: page, _meta: { ui: { prefersBorder: true } } }] }));
 
@@ -125,7 +129,7 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
       "flows_runs",
       {
         title: "List runs",
-        description: "Lists this person's runs, newest first: the ones that wait for them, the ones they started, the ones they made a choice on, and the ones they watch as a flow's owner. Give `group` to get only one kind.",
+        description: "Lists this person's runs, newest first: the ones that wait for them, the ones they started, the ones they made a choice on, and the ones they watch as a flow's owner. Give `group` to get only one kind. A line says what its run is about where the flow names that. Open only the run the person asked about, not every run in the list.",
         inputSchema: fromJsonSchema({ type: "object", properties: { group: { enum: Object.keys(GROUPS) } }, additionalProperties: false }),
         annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
@@ -136,7 +140,7 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
             const { view } = engine.show(id, user);
             const waits = kind !== "for_you" && view.waits_for_words.length ? ` Waits for someone who may ${view.waits_for_words.join(" or ")}.` : "";
             // Someone the run doesn't wait for isn't given the question of the step.
-            return `- ${GROUPS[kind]}: ${view.flow}${kind !== "for_you" && view.status === "waiting" ? "" : `: ${view.title}`}.${waits} Run ${id}`;
+            return `- ${GROUPS[kind]}: ${view.flow}${aboutWords(view.about)}${kind !== "for_you" && view.status === "waiting" ? "" : `: ${view.title}`}.${waits} Run ${id}`;
           } catch {
             return `- ${GROUPS[kind]}: a run whose flow version isn't loaded. Run ${id}`;
           }
