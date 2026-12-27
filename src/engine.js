@@ -86,7 +86,8 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
   const aboutOf = ({ unique }, values) => (Array.isArray(unique) && unique.every((name) => Object.hasOwn(values, name) && values[name] !== undefined) ? JSON.stringify(unique.map((name) => plain(values[name]))) : null);
   // What an open run is about now: what a person gave, or else what is proposed at its step.
   // The second is read from the proposal as it stands, so it is never out of date.
-  const aboutNow = (run, manifest) => run.unique_key ?? (run.draft?.step === run.step ? aboutOf(manifest, run.draft.data) : null);
+  // A proposal at the run's step wins over what was given before: it is where the run is heading.
+  const aboutNow = (run, manifest) => (run.draft?.step === run.step ? aboutOf(manifest, run.draft.data) : null) ?? run.unique_key;
   // Another open run that this person started, of this flow, about the same thing. A run whose
   // version isn't loaded can't be opened, so it doesn't count. A run that an event started has
   // no person behind it, and the event's own ID keeps it single.
