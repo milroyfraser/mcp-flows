@@ -1,6 +1,7 @@
 # Running and waiting
 
 - [Starting a run](#starting-a-run)
+- [One open run for one thing](#one-open-run-for-one-thing)
 - [Waiting](#waiting)
 - [Time limits](#time-limits)
 - [Starting from an event](#starting-from-an-event)
@@ -14,10 +15,37 @@ A run is one trip through a flow. It can take a second or a week. While it waits
 There are three ways.
 
 1. **Ask an AI client.** "Ask for 4 January 2027 off." The client finds the flow, starts a run and shows the first card.
-2. **Use the web page.** `npm start` prints its address. It lists the flows you may start, and needs no AI.
+2. **Use the web page.** `npm start` prints its address. It lists the flows you may start. It has no chat yet, so it can only start a flow that asks for nothing.
 3. **Let an event start it.** See [below](#starting-from-an-event).
 
 Both doors work on the same runs. You can start in a chat and finish on the web page.
+
+## One open run for one thing
+
+A person asks for the same thing twice: in a new chat, or the next day. Without a rule, that is two runs.
+
+`unique` in `flow.json` names what a run is about:
+
+```json
+"unique": ["order_id"]
+```
+
+Then the same person has one open run for one order.
+
+- **At the start.** When the named fields are in the flow's input, a second start makes no new run. The person gets the open run back, where they left it, and is told so. `flows/sign-up` does this with `"unique": ["email"]`.
+- **At a later step.** In `flows/refund-request` the order only arrives at the first card. The check runs when the value is proposed and when it is pressed. The answer names the open run: "There's already an open run for this: … Open that one and go on with it, or cancel one of the two."
+- **`"unique": []`** means one open run for each person, whatever it is about.
+- **No `unique`** means any number of runs, as before.
+
+A few things to know:
+
+- It counts for one person: the one who started the run. Two people can each have an open run for the same order.
+- It counts across versions of the flow.
+- A run that has ended is out of the way. The same thing can be started again.
+- A run that an event starts isn't checked. An event has its own ID for that.
+- The names must arrive together: all in the flow's input, or all in one action of one card.
+- "1004" and " 1004 " are the same thing, and so are capital and small letters.
+- A proposal counts while it stands. When the assistant proposes another order, the run is about that one.
 
 ## Waiting
 

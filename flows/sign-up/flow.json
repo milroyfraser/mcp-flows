@@ -6,6 +6,7 @@
   "description": "Signs a new customer up for a monthly plan, with extra AI tokens if they want them. The customer chooses on cards, sees the total with tax, and pays on the payment company's own page. Never ask for card numbers.",
   "input": { "name": "string", "email": "string", "country": ["Finland", "France", "Germany", "Ireland", "Netherlands"] },
   "starts": ["customer"],
+  "unique": ["email"],
   "owner": "support",
   "start": "look_up_prices",
   "states": {
