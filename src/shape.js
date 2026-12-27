@@ -1,4 +1,4 @@
-// Shapes of data: the input of a flow or a tool, what a tool gives back, what a card shows
+// Shapes of data: the input of a flow or a tool, what a tool gives back, what a view shows
 // and what its buttons send. A shape is a flat list of named fields, each with one type:
 //
 //   { "order_id": "string", "amount": "money", "note": "text?", "size": ["small", "large"] }

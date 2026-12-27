@@ -1,8 +1,8 @@
-// When a person changes a prompt tool's answer on a card, that's a likely new example: the
+// When a person changes a prompt tool's answer on a view, that's a likely new example: the
 // model's input, and what the person says is right. It waits here until the owner of the
 // examples confirms it or drops it. Until then it isn't part of any set.
 //
-// The map says where an answer is changed: a field on the card takes its value straight from a
+// The map says where an answer is changed: a field on the view takes its value straight from a
 // prompt tool's state, and the person sends another value for that field. An answer that went
 // through a code tool first isn't followed.
 
@@ -34,7 +34,7 @@ export function createCandidates({ store, definitionOf, now }) {
   }
 
   return {
-    // Called by the engine on each press, inside its transaction. `shown` is what the card
+    // Called by the engine on each press, inside its transaction. `shown` is what the view
     // showed, and `sent` what the person gave.
     save(run, shown, sent, user) {
       const { manifest, tools } = definitionOf(run);
@@ -47,7 +47,7 @@ export function createCandidates({ store, definitionOf, now }) {
           if (!tool || tool.deterministic || run.data[from]?.[name] === undefined) continue;
           const { id: call, output } = store.lastCall(run.id, from);
           const held = store.candidates().find((one) => one.call === call);
-          // The owner has decided about this one. A later change on the card doesn't undo that.
+          // The owner has decided about this one. A later change on the view doesn't undo that.
           if (held && held.status !== "waiting") break;
           const answer = { ...(held?.answer ?? output), [name]: value };
           // Back to what the model said: there's nothing to learn after all.

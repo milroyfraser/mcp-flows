@@ -2,7 +2,7 @@
 //
 //   export const tools = { "payments.refund": { ... } };
 //   export const rules = { refundIsSmall: (data) => ... };
-//   export const cards = { "refund-approval": { ... } };
+//   export const views = { "refund-approval": { ... } };
 //
 // The map holds names only. See docs/flow-file.md for every part.
 
@@ -16,8 +16,8 @@ import { Refusal } from "./refusal.js";
 const always = () => true;
 
 // Puts a map and its code together, checked and frozen. Throws with every problem at once.
-export function defineFlow(manifest, { tools = {}, rules = {}, cards = {} } = {}) {
-  const definition = { manifest: structuredClone(manifest), tools, rules: { ...rules, always }, cards };
+export function defineFlow(manifest, { tools = {}, rules = {}, views = {} } = {}) {
+  const definition = { manifest: structuredClone(manifest), tools, rules: { ...rules, always }, views };
   const problems = mapProblems(definition);
   if (Object.hasOwn(rules, "always")) problems.push('The rule "always" is built in. Give yours another name.');
   if (problems.length) throw Object.assign(new Refusal(422, "flow_has_problems", problems.join("\n")), { problems });
@@ -52,7 +52,7 @@ export function newestOf(definitions) {
 
 // The part a client may have: what it needs to show a step, and nothing about how the work is
 // done. One function over one file, so the two parts can't drift apart.
-export function publicPart({ manifest, cards }) {
+export function publicPart({ manifest, views }) {
   const { flow, version, title, description, input, permissions, start, states, lines } = manifest;
   return structuredClone({
     flow,
@@ -63,7 +63,7 @@ export function publicPart({ manifest, cards }) {
     permissions,
     start,
     states: Object.fromEntries(
-      Object.entries(states).map(([id, { type, title: name, time_limit, card }]) => [id, { type, title: name, ...(time_limit ? { time_limit } : {}), ...(card ? { card: { name: card, shows: cards[card].shows, actions: cards[card].actions } } : {}) }]),
+      Object.entries(states).map(([id, { type, title: name, time_limit, view }]) => [id, { type, title: name, ...(time_limit ? { time_limit } : {}), ...(view ? { view: { name: view, shows: views[view].shows, actions: views[view].actions } } : {}) }]),
     ),
     lines: lines.map(({ from, to, who, action }) => ({ from, to, who, ...(action ? { action } : {}) })),
   });
