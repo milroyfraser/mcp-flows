@@ -2,6 +2,51 @@
 
 The steps are the build order in the handover document.
 
+## 27 December 2026: who a person is
+
+**Written down, no code change**
+
+- The spec now says who "a person" is: the subject of the access token, as MCP's authorization gives it. It may be a human, a shared account or a program. The extension has no identity of its own.
+- A server with no authorization has one person. The engine always asks for a sign-in, so this is only said for other servers.
+- One open run for one thing (`unique`) is for each person. A rule across people is left out on purpose, and so is a time limit that forgets.
+
+## 27 December 2026: `flows/propose`, the seventh method
+
+**Works, with tests**
+
+- A client that speaks the extension can propose values at any step, not only at the start. `flows/propose` takes `run`, `step`, `action` and `data`, and gives the step with the draft.
+- It is the engine call the tool `flows_propose` makes, so both refuse the same input with the same reason and the same words. It needs no proof and writes no line in the history.
+
+## 27 December 2026: what a handover covers, as one rule
+
+**Works, with tests**
+
+- The rule is written down in the spec: a handover lets a marked step pass without the person only for a request they could see when they gave it, or changed themselves, or for the first round when none was there yet.
+- Once a run has been at a marked step, it can only be handed over at a marked step that waits for that person. Before, any step that waited for them would do.
+- A handover lets each marked step pass once. Back at a marked step, it is over, with or without `forgets` on the way. The person's own press that leads straight there is the exception.
+- The line of the history where a run was handed over is kept on the run, so a flow's own action named `hand_over` can't be taken for it.
+- A start with values: the model is no longer told that a choice needs what was just proposed. Someone who can't make the first choice gets no `propose`. `flows/start` gives `why`. A bad value is refused on an open run as on a new one, and a run that has left its first step says so in one sentence.
+
+## 27 December 2026: a line names its permission
+
+**Works, with tests**
+
+- On a line in `flow.json`, `who` is now `permission`, and only a person's line has it. A line with no `action` is the engine's own, so `"who": "system"` is gone.
+- The check refuses a line that still has `who`, and says what the key is now. An action without a permission and a permission without an action are refused too.
+- The public part of a flow gives `permission` on a person's line and no such key on the others. Before, every line had `who`.
+- The five examples, the fixture and the docs are in the new form.
+- A flow published in the old form is refused when the live server starts, with `published_outdated`. A published copy must stay what was tested, so nothing rewrites it.
+
+## 27 December 2026: a start may carry the first step's values
+
+**Works, with tests**
+
+- A flow that starts at a step that waits for a person takes the values of that step's choices with its start: `propose` on the start tool, by the choice's name, and `propose: { action, data }` on `flows/start`. The run starts and keeps the proposal in one go, so one sentence gives one view. Nothing is chosen.
+- The values are checked by the same code as `flows_propose`. A value that is refused starts no run.
+- A start about something that has an open run gives that run, with the values proposed on it where that step still stands.
+- The refund example has it. The other four examples start at a tool's step, and their start tools are as they were.
+- The web chat example's prompt and its first test use the one call.
+
 ## 27 December 2026: what the second review found
 
 **Works, with tests**
