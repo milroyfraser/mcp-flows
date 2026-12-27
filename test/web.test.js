@@ -380,7 +380,7 @@ test("the program's web page lets the first user in with their key, and nobody e
 
 test("a choice named like something every object has gets its own words, not that thing", async () => {
   const manifest = structuredClone(refund.manifest);
-  manifest.lines.push({ from: "review", to: "rejected", who: "refunds:approve", action: "constructor" });
+  manifest.lines.push({ from: "review", to: "rejected", permission: "refunds:approve", action: "constructor" });
   const views = { approval: { ...refund.views.approval, actions: { ...refund.views.approval.actions, constructor: {} }, labels: { approve: "Yes" } } };
   const { always: _builtIn, ...rules } = refund.rules;
   const flow = defineFlow(manifest, { tools: refund.tools, views, rules });

@@ -128,6 +128,8 @@ While a run is open, someone it doesn't wait for sees no facts. They see who it 
 
 A view has no boxes. Not for a first step, not for changing a value, not for a reason.
 
+So a door without a chat can decide, but it can't give values. The engine's own web page is such a door: a manager can approve a refund there, but nobody can fill in a first request. A step that needs values needs a chat.
+
 A form is only a way to get something that is already known, was looked up, or was said by a person. A flow lives in a chat, and there the AI client can take it from what the person said. So the view does one thing: it shows labels and values, and the person confirms them.
 
 ## Values come from the chat
@@ -136,7 +138,7 @@ Some actions ask for something. In the view above, `save_changes` asks for a tit
 
 1. The view draws the button, switched off, and says what it needs: `"I posted it myself" needs: Where is it?. Tell the assistant.`
 2. The person says it in the chat, in their own words.
-3. The AI client passes the values on with the tool `flows_propose`. That chooses nothing.
+3. The AI client passes the values on with the tool `flows_propose`. That chooses nothing. A client that speaks the extension uses the method `flows/propose`, which does the same. Values the person gave before the run was started go with the start tool itself. See [Starting a run](05-running-and-waiting.md#starting-a-run).
 4. The view shows the values under the name of the choice: "I posted it myself, with:" and then label and value. The button now works.
 5. The person presses it. The press sends exactly the values the view showed.
 
@@ -217,7 +219,7 @@ labels: { to_fix: "Fix this first", ... },
 | --- | --- |
 | **Cancel** | The person who started the run, and the flow's owner, while the run is open. If your view has its own `cancel` action, that one is used and you choose its words |
 | **Try again** | The flow's owner, when the run needs a person |
-| **Let it run without me** | See [Handing over](04-asking-a-person.md#handing-over) |
+| **Let it run without me** | Only in an experiment of this engine. See [An experiment: handing over](04-asking-a-person.md#an-experiment-handing-over) |
 
 **While a press is on its way,** every button is off, and the view says "Working on it".
 

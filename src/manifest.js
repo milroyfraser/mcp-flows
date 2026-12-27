@@ -65,7 +65,7 @@ export function publicPart({ manifest, views }) {
     states: Object.fromEntries(
       Object.entries(states).map(([id, { type, title: name, time_limit, view }]) => [id, { type, title: name, ...(time_limit ? { time_limit } : {}), ...(view ? { view: { name: view, shows: views[view].shows, actions: views[view].actions } } : {}) }]),
     ),
-    lines: lines.map(({ from, to, who, action }) => ({ from, to, who, ...(action ? { action } : {}) })),
+    lines: lines.map(({ from, to, permission, action }) => ({ from, to, ...(action ? { permission, action } : {}) })),
   });
 }
 

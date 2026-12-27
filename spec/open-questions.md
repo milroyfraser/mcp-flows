@@ -180,6 +180,8 @@ Two rules whichever option is chosen:
 
 **Decided on 26 December 2026: a handover is for one run, and there is no level that hands over every run.** Where a person is needed is part of the flow's own design. An author who wants no person writes no step that waits, and such a flow runs from start to end by itself. It can still only reach a tool that can't be undone within a limit the author declares with a rule, which whoever publishes accepts once.
 
+**Decided on 27 December 2026: handing over is not part of the proposal.** It stays in the engine as an experiment, off unless the sandbox turns it on. The proposal has one behaviour: a step that waits for a person asks one. The reason: it is hard to say exactly what the person agreed to without keeping what they saw, and a flow's own rules already let small cases pass. What is written above is kept as the record of the experiment.
+
 **How it relates to Q5.** The rule in Q5 says a final choice needs a proof from a real screen. Handing over moves that proof from each step to one decision at the start. So it belongs with the rule, and should use the same proof.
 
 **How it relates to the later proposal.** The second proposal is about approval for each action, with a fresh check of the person, tied to OAuth scopes. A handover is close to a scope: "this client may take these steps for me, in this environment, until I say stop". The settings and the "always ask" mark belong in this extension. How the grant is proven and carried belongs in the later one. Until then, a handover should be offered for test environments only.

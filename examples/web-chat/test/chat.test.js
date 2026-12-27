@@ -40,20 +40,31 @@ const placeOf = (messages) => {
 };
 const REFUND = { order_id: "1004", amount: { cents: 12900, currency: "EUR" }, reason: "The lamp arrived broken." };
 
-test("the model starts a flow and proposes values, and the chat gets the view", async () => {
-  const model = scripted([calls(["start_refund_request", {}]), (messages) => calls(["flows_propose", { ...placeOf(messages), action: "send", data: REFUND }]), { content: "Check the view." }]);
+test("the model starts a flow with the values the person gave, and the chat gets one view", async () => {
+  const model = scripted([calls(["start_refund_request", { propose: { send: REFUND } }]), { content: "Check the view." }]);
   const chat = createChat({ flows, model });
   const events = await all(chat.turn({ threadId: null, text: "Refund order 1004: 129 euro. The lamp arrived broken." }));
 
   assert.equal(events[0].type, "RUN_STARTED");
   assert.equal(events.at(-1).type, "RUN_FINISHED");
+  assert.deepEqual(events.filter(({ type }) => type === "TOOL_CALL_START").map(({ toolCallName }) => toolCallName), ["start_refund_request"]);
+  const views = viewsOf(events);
+  assert.equal(views.length, 1);
+  assert.equal(views[0].draft.action, "send");
+  assert.deepEqual(views[0].draft.fields.map(({ name, value }) => [name, value]), Object.entries(REFUND));
+  assert.equal(events.filter(({ type }) => type === "TEXT_MESSAGE_CONTENT").map(({ delta }) => delta).join(""), "Check the view.");
+});
+
+test("values that come in a later message are proposed on the run, and the chat gets the view again", async () => {
+  const model = scripted([calls(["start_refund_request", {}]), (messages) => calls(["flows_propose", { ...placeOf(messages), action: "send", data: REFUND }]), { content: "Check the view." }]);
+  const chat = createChat({ flows, model });
+  const events = await all(chat.turn({ threadId: null, text: "I want a refund." }));
   assert.deepEqual(events.filter(({ type }) => type === "TOOL_CALL_START").map(({ toolCallName }) => toolCallName), ["start_refund_request", "flows_propose"]);
   const views = viewsOf(events);
   assert.equal(views.length, 2);
   assert.equal(views[0].run, views[1].run);
   assert.equal(views[1].draft.action, "send");
   assert.deepEqual(views[1].draft.fields.map(({ name, value }) => [name, value]), Object.entries(REFUND));
-  assert.equal(events.filter(({ type }) => type === "TEXT_MESSAGE_CONTENT").map(({ delta }) => delta).join(""), "Check the view.");
 });
 
 test("the code reaches the view's frame, and neither the chat nor the model", async () => {

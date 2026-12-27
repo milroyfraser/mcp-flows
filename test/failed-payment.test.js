@@ -111,7 +111,7 @@ test("an event can't move a person's line", async (t) => {
       permissions: { ...followUp.manifest.permissions, "event:payments": "go on" },
       start: "ask",
       states: { ask: { type: "wait", title: "Go on?", view: "ask", time_limit: "1d" }, done: { type: "end", title: "Done" } },
-      lines: [{ from: "ask", to: "done", who: "event:payments", action: "go_on" }],
+      lines: [{ from: "ask", to: "done", permission: "event:payments", action: "go_on" }],
     },
     { views: { ask: { shows: {}, actions: { go_on: {} }, text: () => "Go on?" } } },
   );

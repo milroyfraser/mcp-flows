@@ -32,30 +32,6 @@
     "ends": "rejected"
   },
   {
-    "name": "Handed over, and paid without the manager",
-    "input": {},
-    "handed_over": true,
-    "gives": { "reason.sort": [{ "kind": "changed mind" }] },
-    "steps": [{ "action": "send", "data": { "order_id": "1002", "amount": { "cents": 4999, "currency": "EUR" }, "reason": "I don't need it any more." } }],
-    "ends": "done"
-  },
-  {
-    "name": "Handed over, but it can't be paid, so the manager decides",
-    "input": {},
-    "handed_over": true,
-    "gives": { "reason.sort": [{ "kind": "damaged" }] },
-    "steps": [{ "action": "send", "data": { "order_id": "1001", "amount": { "cents": 3000, "currency": "EUR" }, "reason": "It was broken." } }, { "action": "reject" }],
-    "ends": "rejected"
-  },
-  {
-    "name": "Handed over, but too large, so the manager approves it",
-    "input": {},
-    "handed_over": true,
-    "gives": { "reason.sort": [{ "kind": "changed mind" }] },
-    "steps": [{ "action": "send", "data": { "order_id": "1004", "amount": { "cents": 7000, "currency": "EUR" }, "reason": "I ordered the wrong size." } }, { "action": "approve" }],
-    "ends": "done"
-  },
-  {
     "name": "Sent back with a note, changed, and paid",
     "input": {},
     "gives": { "reason.sort": [{ "kind": "damaged" }, { "kind": "damaged" }] },

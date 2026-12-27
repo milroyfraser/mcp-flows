@@ -64,7 +64,7 @@ test("what can't be undone needs a person right before it, or a declared limit",
   finds(/pay_out can't be undone, so the line from look_up needs a person/, (_, line) => delete line("look_up", "pay_out").limit_exception);
   finds(/needs a real limit/, ({ manifest: m }, line) => {
     m.lines = m.lines.filter((one) => one !== line("look_up", "review"));
-    m.lines.push({ from: "look_up", to: "pay_out", who: "system", rule: "always", limit_exception: true });
+    m.lines.push({ from: "look_up", to: "pay_out", rule: "always", limit_exception: true });
   });
   finds(/can't follow from time running out/, ({ manifest: m }) => (m.states.cool_off.on_timeout = "pay_out"));
   finds(/a run can't start there/, ({ manifest: m }) => (m.start = "pay_out"));
@@ -105,13 +105,13 @@ test("every permission is named like a scope, is said in plain words, and is use
   for (const name of ["manager", "Refunds:approve", "refunds:", ":approve", "refunds approve", "9refunds:approve", `refunds:${"a".repeat(60)}`]) {
     finds(/can't be a permission\. A permission is in small letters, with a colon, such as refunds:approve\./, (parts, line) => {
       parts.manifest.permissions[name] = "approve a refund";
-      for (const action of ["pay_out", "rejected", "review", "cool_off"]) line("review", action).who = name;
+      for (const action of ["pay_out", "rejected", "review", "cool_off"]) line("review", action).permission = name;
       delete parts.manifest.permissions["refunds:approve"];
     });
   }
   assert.deepEqual(problemsAfter((parts, line) => {
     parts.manifest.permissions = { "refunds:request": "ask", "billing.refunds:approve-large_ones": "approve", "refunds:support": "help" };
-    for (const action of ["pay_out", "rejected", "review", "cool_off"]) line("review", action).who = "billing.refunds:approve-large_ones";
+    for (const action of ["pay_out", "rejected", "review", "cool_off"]) line("review", action).permission = "billing.refunds:approve-large_ones";
   }), []);
   // The server's own lines aren't a permission, and the file has to have the list.
   finds(/"system" can't be a permission/, describe("system", "do the server's work"));
@@ -161,7 +161,7 @@ test("a required field always has a value by the time it's needed", () => {
     t["customer.tell"] = { ...t["orders.find"], connections: [], input: { reason: "text" } };
     m.states.tell = { type: "work", title: "Tell the customer", tool: "customer.tell", takes: { reason: "review.reason" } };
     line("review", "rejected").to = "tell";
-    m.lines.push({ from: "tell", to: "rejected", who: "system", rule: "always" });
+    m.lines.push({ from: "tell", to: "rejected", rule: "always" });
   };
   assert.deepEqual(problemsAfter(told({ reason: "text" })), []);
   finds(/tell needs "reason"/, told({ reason: "text?" }));
@@ -169,6 +169,31 @@ test("a required field always has a value by the time it's needed", () => {
   finds(/tell needs "reason", but a run can get there without it/, (parts, line) => (told({ reason: "text" })(parts, line), (line("review", "tell").forgets = ["review"])));
   // Forgotten on the way back to the step, the value is there again once the run has passed it.
   assert.deepEqual(problemsAfter((parts, line) => (told({ reason: "text" })(parts, line), (line("review", "review").forgets = ["review"]))), []);
+});
+
+test("a person's line names its permission, and a line with no action is the engine's own", () => {
+  // A person's line has an action, so it says which permission may take it.
+  finds(/^The line from review to rejected has an action, so it must name the permission it needs\.$/, (_, line) => delete line("review", "rejected").permission);
+  finds(/^The line from review to rejected has an action, so it must name the permission it needs\.$/, (_, line) => (line("review", "rejected").permission = 5));
+  // The engine's own line has no action, so nobody's permission belongs on it.
+  finds(/^The line from look_up to review has a permission, so it needs an action\. A line with no action is the engine's own\.$/, (_, line) => (line("look_up", "review").permission = "refunds:approve"));
+  finds(/^The line from review to rejected has a permission, so it needs an action\./, (_, line) => delete line("review", "rejected").action);
+  // An action on a line makes it a person's, and a person can't move a run from a tool's step.
+  finds(/a person can only move a run from a state with a view/, (_, line) => (line("look_up", "review").action = "approve"));
+  // A flow file from before: the key was "who", with "system" for the engine's own lines.
+  const old = /^The line from (\w+) to (\w+) has "who"\. That key is now "permission" on a person's line, and the engine's own line leaves it out\.$/;
+  finds(old, (_, line) => (line("look_up", "review").who = "system"));
+  finds(old, (_, line) => {
+    const one = line("review", "rejected");
+    one.who = one.permission;
+    delete one.permission;
+  });
+  // It is said once for such a line, and not also as an unknown key.
+  const problems = problemsAfter((_, line) => (line("look_up", "review").who = "system"));
+  assert.deepEqual(problems.filter((problem) => problem.includes("who")).length, 1);
+  assert.ok(!problems.some((problem) => problem.includes("isn't a part of the format")));
+  // The permission of a line is one the flow declares.
+  finds(/^The permission "refunds:other" needs a line in permissions/, (_, line) => (line("review", "rejected").permission = "refunds:other"));
 });
 
 test("a broken flow is refused with every problem, and odd files don't crash the check", () => {
@@ -181,8 +206,10 @@ test("the public part shows the map and the views, and nothing about how the wor
   const shown = publicPart({ manifest, views });
   assert.deepEqual(shown.states.review.view.actions.reject, { reason: "text" });
   assert.equal(shown.lines.length, manifest.lines.length);
+  // A person's line has its permission and its action. The engine's own line has neither.
+  for (const line of shown.lines) assert.deepEqual(Object.keys(line), manifest.lines.find(({ from, to, action }) => from === line.from && to === line.to && action === line.action).action ? ["from", "to", "permission", "action"] : ["from", "to"]);
   // A line names a permission, and the words for it come along.
-  assert.equal(shown.permissions[shown.lines.find(({ action }) => action === "approve").who], "approve a refund");
+  assert.equal(shown.permissions[shown.lines.find(({ action }) => action === "approve").permission], "approve a refund");
   const text = JSON.stringify(shown);
   for (const hidden of ["payments.refund", "orders.find", "isSmall", "takes", "limit_exception"]) assert.ok(!text.includes(hidden), hidden);
 });

@@ -18,10 +18,10 @@
     "sorted": { "type": "end", "title": "Sorted" }
   },
   "lines": [
-    { "from": "look_up", "to": "sort", "who": "system", "rule": "always" },
-    { "from": "sort", "to": "save", "who": "system", "rule": "always" },
-    { "from": "save", "to": "tell_sales", "who": "system", "rule": "isHot" },
-    { "from": "save", "to": "sorted", "who": "system", "rule": "always" },
-    { "from": "tell_sales", "to": "with_sales", "who": "system", "rule": "always" }
+    { "from": "look_up", "to": "sort", "rule": "always" },
+    { "from": "sort", "to": "save", "rule": "always" },
+    { "from": "save", "to": "tell_sales", "rule": "isHot" },
+    { "from": "save", "to": "sorted", "rule": "always" },
+    { "from": "tell_sales", "to": "with_sales", "rule": "always" }
   ]
 }

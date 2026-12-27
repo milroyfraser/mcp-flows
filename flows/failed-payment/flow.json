@@ -23,9 +23,9 @@
     "paused": { "type": "end", "title": "Account paused" }
   },
   "lines": [
-    { "from": "remind", "to": "time_to_pay", "who": "system", "rule": "always" },
-    { "from": "check", "to": "paid", "who": "system", "rule": "wasPaid" },
-    { "from": "check", "to": "pause", "who": "system", "rule": "stillUnpaid" },
-    { "from": "pause", "to": "paused", "who": "system", "rule": "always" }
+    { "from": "remind", "to": "time_to_pay", "rule": "always" },
+    { "from": "check", "to": "paid", "rule": "wasPaid" },
+    { "from": "check", "to": "pause", "rule": "stillUnpaid" },
+    { "from": "pause", "to": "paused", "rule": "always" }
   ]
 }

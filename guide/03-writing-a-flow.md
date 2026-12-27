@@ -32,7 +32,7 @@ One step that does some work, and one end.
     "approved": { "type": "end", "title": "The day is free" }
   },
   "lines": [
-    { "from": "check_day", "to": "approved", "who": "system", "rule": "always" }
+    { "from": "check_day", "to": "approved", "rule": "always" }
   ]
 }
 ```
@@ -67,19 +67,19 @@ Every wait needs a `time_limit`, such as `30s`, `10m`, `2h` or `3d`.
 
 ## Lines
 
-A line is a way from one step to the next. It says who may take it.
+A line is a way from one step to the next. A person's line names the permission it needs. A line with no `action` is the engine's own.
 
 ```json
 "lines": [
-  { "from": "check_day", "to": "approved", "who": "system", "rule": "isWeekend" },
-  { "from": "check_day", "to": "review", "who": "system", "rule": "always" },
-  { "from": "review", "to": "approved", "who": "days_off:approve", "action": "approve" },
-  { "from": "review", "to": "refused", "who": "days_off:approve", "action": "refuse" }
+  { "from": "check_day", "to": "approved", "rule": "isWeekend" },
+  { "from": "check_day", "to": "review", "rule": "always" },
+  { "from": "review", "to": "approved", "permission": "days_off:approve", "action": "approve" },
+  { "from": "review", "to": "refused", "permission": "days_off:approve", "action": "refuse" }
 ]
 ```
 
-- `"who": "system"` means the line is taken by itself. It needs a `rule`: a function in `index.js` that gives true or false. `always` is built in.
-- Any other `who` is a permission, such as `days_off:approve`. The line is taken when a person who holds it presses the `action` on the view. `permissions` at the top says each one in plain words. See [Who may do what](06-who-may-do-what.md).
+- A line with no `action` is taken by itself. It needs a `rule`: a function in `index.js` that gives true or false. `always` is built in.
+- A line with an `action` is a person's. Its `permission` says who may take it, such as `days_off:approve`. The line is taken when a person who holds it presses the `action` on the view. `permissions` at the top says each one in plain words. See [Who may do what](06-who-may-do-what.md).
 - The first line in the file that fits is followed. So `always` comes last.
 
 ## Going back
@@ -87,9 +87,9 @@ A line is a way from one step to the next. It says who may take it.
 A line may lead to any step, an earlier one too. So a run can go back: to the same person, to change something, or to another person, to do their part again.
 
 ```json
-{ "from": "review", "to": "sent_back", "who": "refunds:approve", "action": "send_back" },
-{ "from": "sent_back", "to": "request", "who": "system", "rule": "always" },
-{ "from": "request", "to": "look_up", "who": "refunds:request", "action": "send", "forgets": ["sent_back", "review", "pay_small"] }
+{ "from": "review", "to": "sent_back", "permission": "refunds:approve", "action": "send_back" },
+{ "from": "sent_back", "to": "request", "rule": "always" },
+{ "from": "request", "to": "look_up", "permission": "refunds:request", "action": "send", "forgets": ["sent_back", "review", "pay_small"] }
 ```
 
 This is from `flows/refund-request`. The approver sends a request back, and the person who asked gets their step again, with what they asked before. `flows/publish-post` has the smallest case: **Save changes** leads from the check to the same check.
@@ -100,7 +100,7 @@ Three things to know:
 - **A second round should not read the first.** `forgets` on a line names the steps whose results are over once the run takes that line. Name every step whose result belongs to the round that ends there. Above, a request that is sent again drops the approver's note, the approver's own changes, and what the small payment found.
 - **The check follows the lines.** A forgotten step has no value until the run has passed it again. A step that can be reached in between, and reads that value, needs a second place in `takes`, or a type that may be left out. The check refuses the flow otherwise.
 - **The history says what was forgotten.** The move's line names the steps.
-- **A handover may end there.** When a line forgets the step a run was at when it was handed over, or a marked step it has been at since, the handover is over. See [Handing over](04-asking-a-person.md#handing-over).
+
 - **Only a line forgets.** A time limit's `on_timeout` can't. Where time running out should start a new round, let `on_timeout` lead to a `work` step, and put `forgets` on the line after it.
 - **A loop has an end.** A run that enters the same step more than 20 times stops and goes to `needs_person`.
 

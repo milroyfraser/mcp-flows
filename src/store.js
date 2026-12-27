@@ -168,6 +168,9 @@ const MIGRATIONS = [
         UPDATE settings SET name = 'view_key' WHERE name = 'card_key';
       `),
   },
+  // The line of the history where a run was handed over, so it can't be taken for a flow's own
+  // action of the same name. A run that was handed over before has none. See usedUp in engine.js.
+  { id: "2026-12-27-handed-note", up: (db) => db.exec("ALTER TABLE runs ADD COLUMN handed_note INTEGER") },
 ];
 
 const JSON_FIELDS = ["data", "visits", "input", "output", "limits", "answer", "permissions", "redirects", "about", "handed_permissions", "draft"];
@@ -220,7 +223,8 @@ export function openStore({ path = ":memory:", environment, now = Date.now }) {
       const { changes } = db.prepare(`UPDATE runs SET ${Object.keys(row).map((name) => `${name} = ?`).join(", ")} WHERE id = ? AND step = ?`).run(...Object.values(row), id, step);
       if (Number(changes) !== 1) throw new Refusal(409, "run_moved", "This run has moved on.");
     },
-    note: (run, entry) => void insert("history", { run, at: now(), ...entry }),
+    // Gives the line's ID.
+    note: (run, entry) => Number(insert("history", { run, at: now(), ...entry }).lastInsertRowid),
     addEvent: (connection, id, run) => void insert("events", { connection, id, run, at: now() }),
     hasEvent: (connection, id) => Boolean(db.prepare("SELECT 1 FROM events WHERE connection = ? AND id = ?").get(connection, id)),
     run: (id) => read(db.prepare("SELECT * FROM runs WHERE id = ?").get(id)) ?? null,

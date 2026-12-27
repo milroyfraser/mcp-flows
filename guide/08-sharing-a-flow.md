@@ -83,12 +83,12 @@ None of these is built.
     "stopped": { "type": "end", "title": "No server was made" }
   },
   "lines": [
-    { "from": "price", "to": "confirm", "who": "system", "rule": "always" },
-    { "from": "confirm", "to": "create", "who": "servers:create", "action": "go" },
-    { "from": "confirm", "to": "stopped", "who": "servers:create", "action": "stop" },
-    { "from": "create", "to": "install", "who": "system", "rule": "always" },
-    { "from": "install", "to": "deploy", "who": "system", "rule": "always" },
-    { "from": "deploy", "to": "done", "who": "system", "rule": "always" }
+    { "from": "price", "to": "confirm", "rule": "always" },
+    { "from": "confirm", "to": "create", "permission": "servers:create", "action": "go" },
+    { "from": "confirm", "to": "stopped", "permission": "servers:create", "action": "stop" },
+    { "from": "create", "to": "install", "rule": "always" },
+    { "from": "install", "to": "deploy", "rule": "always" },
+    { "from": "deploy", "to": "done", "rule": "always" }
   ]
 }
 ```

@@ -34,8 +34,7 @@
         "reason": "request.reason",
         "kind": ["review.kind", "sort_reason.kind"]
       },
-      "time_limit": "3d",
-      "without_person": { "action": "approve", "when": "isSmall" }
+      "time_limit": "3d"
     },
     "sent_back": { "type": "work", "title": "Send it back", "tool": "refund.send_back", "takes": { "note": "review.note" } },
     "pay_out": { "type": "work", "title": "Pay it back", "tool": "refund.pay", "takes": { "order_id": "request.order_id", "amount": "request.amount" } },
@@ -45,18 +44,17 @@
     "stopped": { "type": "end", "title": "Nobody filled it in" }
   },
   "lines": [
-    { "from": "request", "to": "look_up", "who": "refunds:request", "action": "send", "forgets": ["sent_back", "review", "pay_small"] },
-    { "from": "look_up", "to": "sort_reason", "who": "system", "rule": "always" },
-    { "from": "sort_reason", "to": "pay_small", "who": "system", "rule": "isSmallAndSimple", "limit_exception": true },
-    { "from": "sort_reason", "to": "review", "who": "system", "rule": "always" },
-    { "from": "review", "to": "pay_small", "who": "refunds:approve", "action": "approve", "rule": "approvedByItself" },
-    { "from": "review", "to": "pay_out", "who": "refunds:approve", "action": "approve", "rule": "canBePaid" },
-    { "from": "review", "to": "rejected", "who": "refunds:approve", "action": "reject" },
-    { "from": "review", "to": "review", "who": "refunds:approve", "action": "correct" },
-    { "from": "review", "to": "sent_back", "who": "refunds:approve", "action": "send_back" },
-    { "from": "sent_back", "to": "request", "who": "system", "rule": "always" },
-    { "from": "pay_small", "to": "done", "who": "system", "rule": "wasPaid" },
-    { "from": "pay_small", "to": "review", "who": "system", "rule": "always" },
-    { "from": "pay_out", "to": "done", "who": "system", "rule": "always" }
+    { "from": "request", "to": "look_up", "permission": "refunds:request", "action": "send", "forgets": ["sent_back", "review", "pay_small"] },
+    { "from": "look_up", "to": "sort_reason", "rule": "always" },
+    { "from": "sort_reason", "to": "pay_small", "rule": "isSmallAndSimple", "limit_exception": true },
+    { "from": "sort_reason", "to": "review", "rule": "always" },
+    { "from": "review", "to": "pay_out", "permission": "refunds:approve", "action": "approve", "rule": "canBePaid" },
+    { "from": "review", "to": "rejected", "permission": "refunds:approve", "action": "reject" },
+    { "from": "review", "to": "review", "permission": "refunds:approve", "action": "correct" },
+    { "from": "review", "to": "sent_back", "permission": "refunds:approve", "action": "send_back" },
+    { "from": "sent_back", "to": "request", "rule": "always" },
+    { "from": "pay_small", "to": "done", "rule": "wasPaid" },
+    { "from": "pay_small", "to": "review", "rule": "always" },
+    { "from": "pay_out", "to": "done", "rule": "always" }
   ]
 }

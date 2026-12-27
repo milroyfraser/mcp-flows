@@ -93,7 +93,7 @@ async function walkOnce(definition, walk, connections) {
     else run = await engine.start({ flow, version, input: walk.input, user: person(manifest.starts[0]) });
     if (walk.handed_over) {
       // Whoever hands a run over holds the permission of every choice they give away.
-      const giver = { id: "giver", permissions: [...new Set(handedSteps(definition).flatMap(({ state, action }) => manifest.lines.filter((line) => line.from === state && line.action === action).map(({ who }) => who)))] };
+      const giver = { id: "giver", permissions: [...new Set(handedSteps(definition).flatMap(({ state, action }) => manifest.lines.filter((line) => line.from === state && line.action === action).map(({ permission }) => permission)))] };
       // Someone has to have a part in the run to press on it, so the giver may also help it.
       giver.permissions.push(manifest.owner);
       try {
@@ -110,7 +110,7 @@ async function walkOnce(definition, walk, connections) {
           if ((await engine.tick()).length) throw new Error("the run couldn't go on.");
           run = engine.run(run.id);
         } else {
-          const permission = step.as ?? manifest.lines.find(({ from, action }) => from === run.state && action === step.action)?.who;
+          const permission = step.as ?? manifest.lines.find(({ from, action }) => from === run.state && action === step.action)?.permission;
           if (!permission) throw new Error(`${run.state} has no action ${step.action}.`);
           run = await engine.act({ run: run.id, step: run.step, action: step.action, data: step.data, code: engine.show(run.id, person(permission)).code, user: person(permission) });
         }
@@ -148,7 +148,8 @@ export async function walkFlow({ definition, walks, connections }) {
   const walked = (from, to, who, name) =>
     moves.some((move) => move.from_state === from && move.to_state === to && move.name === name && (move.who === who || (who !== "system" && move.who === "system" && marks.some((mark) => mark.state === from && mark.action === name))));
   const problems = done.filter(({ problem }) => problem).map(({ name, problem }) => `"${name}": ${problem}`);
-  for (const { from, to, who, action, rule } of manifest.lines) if (!walked(from, to, who, action ?? rule)) problems.push(`No walk takes the line from ${from} to ${to} (${who === "system" ? rule : `${who}, ${action}`}).`);
+  // In the history the engine's own moves are made by "system", and a person's by the permission the walk's person is named after.
+  for (const { from, to, permission, action, rule } of manifest.lines) if (!walked(from, to, permission ?? "system", action ?? rule)) problems.push(`No walk takes the line from ${from} to ${to} (${permission === undefined ? rule : `${permission}, ${action}`}).`);
   for (const [id, { on_timeout: to }] of Object.entries(manifest.states)) if (to && to !== "needs_person" && !walked(id, to, "system", "on_timeout")) problems.push(`No walk lets the time of ${id} run out.`);
   // The run's own choice walks the line, and a person's press is still another way through it.
   for (const { state, action } of marks) if (!moves.some((move) => move.from_state === state && move.name === action && move.who !== "system")) problems.push(`No walk has a person choose ${action} at ${state}.`);

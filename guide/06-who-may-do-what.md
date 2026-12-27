@@ -16,7 +16,7 @@ A flow doesn't name roles or job titles. It only says what someone must be allow
 
 ## Permissions
 
-A permission is a thing, a colon and what may be done with it: `refunds:approve`. It is in small letters. It may have digits, `_`, `.` and `-`, and it is at most 60 characters long. `system` is not a permission: it stands for the server's own lines.
+A permission is a thing, a colon and what may be done with it: `refunds:approve`. It is in small letters. It may have digits, `_`, `.` and `-`, and it is at most 60 characters long.
 
 The map uses permissions in three places:
 
@@ -26,12 +26,12 @@ The map uses permissions in three places:
 ```
 
 ```json
-{ "from": "review", "to": "approved", "who": "days_off:approve", "action": "approve" }
+{ "from": "review", "to": "approved", "permission": "days_off:approve", "action": "approve" }
 ```
 
 - `starts`: what someone needs to start a run.
 - `owner`: what someone needs to help a run that is stuck, and to cancel it.
-- `who` on a line: what someone needs to press that button.
+- `permission` on a line: what someone needs to press that button.
 
 A prompt tool's `examplesOwner` is a permission too. See [Flows that improve](09-flows-that-improve.md).
 
@@ -109,6 +109,7 @@ The history of a run names who did each step. Who reads what went in and out of 
 A permission has the shape of an OAuth scope, on purpose. The same name can be a scope of an OAuth token, of an MCP client or of an API token.
 
 - The server lists every permission its flows name as `scopes_supported`, where OAuth clients look for it.
+- A person is the subject of the token: whoever MCP's authorization says the request comes from. That may be a human, a shared account or a program. A flow has no sign-in of its own.
 - A token's scopes are the permissions its person holds. They are read again at every call, so a change counts at once.
 
 A client can't yet ask for a token with fewer scopes than the person holds. That is not built: every token is for everything its person may do.
@@ -116,6 +117,12 @@ A client can't yet ask for a token with fewer scopes than the person holds. That
 ## Runs with no person
 
 A run that an event started has nobody behind it. It runs under a name with no permission, such as `event:payments`, so it can never press a person's button. When it gets stuck, someone with the `owner` permission helps.
+
+## Data from before `permission` on a line
+
+A line used to say `"who"`: a permission, or `"system"` for the engine's own lines. Now a person's line says `"permission"`, and the engine's own line leaves the key out. To change a flow file, rename the key on every line with an `action`, and take it out of the others.
+
+A flow file in the old form is refused, and the refusal names each line. A flow that was published in it is refused too, when the live server starts. A published copy can't be changed, because it must stay what was tested. So set the data folder aside, start fresh, and publish again. A sandbox database keeps its runs: its flows are read from your files.
 
 ## Data from before permissions
 

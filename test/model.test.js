@@ -20,8 +20,8 @@ const manifest = {
   start: "sort",
   states: { sort: { type: "work", title: "Sort", tool: "message.sort", takes: { message: "input.message" } }, high: { type: "end", title: "High" }, low: { type: "end", title: "Low" } },
   lines: [
-    { from: "sort", to: "high", who: "system", rule: "isHigh" },
-    { from: "sort", to: "low", who: "system", rule: "always" },
+    { from: "sort", to: "high", rule: "isHigh" },
+    { from: "sort", to: "low", rule: "always" },
   ],
 };
 const user = { id: "ana", permissions: ["messages:sort"] };

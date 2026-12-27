@@ -86,21 +86,21 @@
     "stopped": { "type": "end", "title": "Not signed up" }
   },
   "lines": [
-    { "from": "look_up_prices", "to": "choose_plan", "who": "system", "rule": "always" },
-    { "from": "choose_plan", "to": "choose_tokens", "who": "accounts:sign_up", "action": "choose" },
-    { "from": "choose_tokens", "to": "add_up", "who": "accounts:sign_up", "action": "choose" },
-    { "from": "add_up", "to": "summary", "who": "system", "rule": "always" },
-    { "from": "summary", "to": "open_checkout", "who": "accounts:sign_up", "action": "go_to_payment", "rule": "orderIsReady" },
-    { "from": "summary", "to": "add_up", "who": "accounts:sign_up", "action": "save_changes" },
-    { "from": "summary", "to": "stopped", "who": "accounts:sign_up", "action": "cancel" },
-    { "from": "open_checkout", "to": "pay", "who": "system", "rule": "always" },
-    { "from": "pay", "to": "check_payment", "who": "accounts:sign_up", "action": "paid" },
-    { "from": "pay", "to": "close_checkout", "who": "accounts:sign_up", "action": "cancel" },
-    { "from": "check_payment", "to": "save_customer", "who": "system", "rule": "paymentCameIn" },
-    { "from": "check_payment", "to": "stopped", "who": "system", "rule": "checkoutExpired" },
-    { "from": "check_payment", "to": "pay", "who": "system", "rule": "always" },
-    { "from": "close_checkout", "to": "save_customer", "who": "system", "rule": "paidBeforeClosing" },
-    { "from": "close_checkout", "to": "stopped", "who": "system", "rule": "always" },
-    { "from": "save_customer", "to": "done", "who": "system", "rule": "always" }
+    { "from": "look_up_prices", "to": "choose_plan", "rule": "always" },
+    { "from": "choose_plan", "to": "choose_tokens", "permission": "accounts:sign_up", "action": "choose" },
+    { "from": "choose_tokens", "to": "add_up", "permission": "accounts:sign_up", "action": "choose" },
+    { "from": "add_up", "to": "summary", "rule": "always" },
+    { "from": "summary", "to": "open_checkout", "permission": "accounts:sign_up", "action": "go_to_payment", "rule": "orderIsReady" },
+    { "from": "summary", "to": "add_up", "permission": "accounts:sign_up", "action": "save_changes" },
+    { "from": "summary", "to": "stopped", "permission": "accounts:sign_up", "action": "cancel" },
+    { "from": "open_checkout", "to": "pay", "rule": "always" },
+    { "from": "pay", "to": "check_payment", "permission": "accounts:sign_up", "action": "paid" },
+    { "from": "pay", "to": "close_checkout", "permission": "accounts:sign_up", "action": "cancel" },
+    { "from": "check_payment", "to": "save_customer", "rule": "paymentCameIn" },
+    { "from": "check_payment", "to": "stopped", "rule": "checkoutExpired" },
+    { "from": "check_payment", "to": "pay", "rule": "always" },
+    { "from": "close_checkout", "to": "save_customer", "rule": "paidBeforeClosing" },
+    { "from": "close_checkout", "to": "stopped", "rule": "always" },
+    { "from": "save_customer", "to": "done", "rule": "always" }
   ]
 }

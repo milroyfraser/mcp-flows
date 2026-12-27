@@ -24,9 +24,9 @@ All of this has tests.
 - An example of a chat on a web page, with a model on your own computer: [examples/web-chat](../examples/web-chat/README.md). The engine's view is shown in the chat, and takes its values from it.
 - Sign-in, and one list of people and their permissions, for both the AI client and the web page.
 - A person sees only the runs they have a part in: the ones that wait for one of their permissions, the ones they started, and the ones they made a choice on. Who holds a flow's owner permission sees the flow's other runs too.
-- Flows as their own part of MCP: the spec's own methods, such as `flows/list` and `flows/act`, beside the tools.
+- Flows as their own part of MCP: the spec's seven methods, such as `flows/list`, `flows/propose` and `flows/act`, beside the tools.
 - One open run for one thing: a flow names what a run is about, and a second ask finds the open run. See [Running and waiting](05-running-and-waiting.md#one-open-run-for-one-thing).
-- Handing over: a person lets a run go on without them at the steps its flow marks for that. Only in the sandbox for now. See [Asking a person](04-asking-a-person.md#handing-over).
+- Handing over, as an experiment that is not part of the proposal: a person lets a run go on without them at the steps its flow marks for that. Only in the sandbox, and off unless it is turned on. See [Asking a person](04-asking-a-person.md#an-experiment-handing-over).
 - Walks, the sandbox, and publishing a version that never changes.
 - Five example flows in `flows`. One can run live: publishing a post to a blog.
 

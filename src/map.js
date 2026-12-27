@@ -33,12 +33,16 @@ const PARTS = {
   work: ["type", "title", "tool", "takes"],
   wait: ["type", "title", "view", "takes", "time_limit", "on_timeout", "without_person"],
   end: ["type", "title", "view", "takes"],
-  line: ["from", "to", "who", "action", "rule", "limit_exception", "forgets"],
+  line: ["from", "to", "permission", "action", "rule", "limit_exception", "forgets"],
   tool: ["description", "labels", "deterministic", "data", "model", "examplesOwner", "examples", "passMark", "connections", "input", "output", "time_limit", "run", "prompt"],
   view: ["shows", "actions", "labels", "text"],
 };
 const extras = (value, part, where) => Object.keys(value).filter((key) => !PARTS[part].includes(key)).map((key) => `${where}: "${key}" isn't a part of the format.`);
 const own = (object, key) => (isObject(object) && typeof key === "string" && Object.hasOwn(object, key) ? object[key] : undefined);
+
+// A person's line has an action: the choice they press. It names the permission it needs. A
+// line with no action is the engine's own.
+export const isPersons = (line) => line.action !== undefined;
 
 export const isLocalModel = (model) => typeof model === "string" && /^ollama\/.+/.test(model) && !/[:-]cloud$/.test(model);
 
@@ -154,21 +158,24 @@ export function mapProblems({ manifest, tools, rules, views }) {
 
   for (const line of lines) {
     const where = `The line from ${line.from} to ${line.to}`;
-    problems.push(...extras(line, "line", where));
+    // The key was "who" once, with "system" for the engine's own lines.
+    const { who: before, ...parts } = line;
+    problems.push(...extras(parts, "line", where));
+    if (before !== undefined) problems.push(`${where} has "who". That key is now "permission" on a person's line, and the engine's own line leaves it out.`);
     if (!at(line.from) || (!at(line.to) && line.to !== "needs_person")) {
       problems.push(`${where} must join two states.`);
       continue;
     }
     if (at(line.from).type === "end") problems.push(`${where} leaves an end state.`);
-    if (!isText(line.who)) problems.push(`${where} must say who moves it.`);
     if (line.rule !== undefined && typeof own(rules, line.rule) !== "function") problems.push(`${where} names a rule that isn't there: ${line.rule}.`);
     if (line.limit_exception !== undefined && typeof line.limit_exception !== "boolean") problems.push(`${where}: limit_exception is true or false.`);
     if (line.forgets !== undefined && !(Array.isArray(line.forgets) && line.forgets.length && line.forgets.every((id) => isText(id) && at(id)))) problems.push(`${where}: forgets must be a list of states.`);
-    if (line.who === "system") {
-      if (at(line.from).type === "wait") problems.push(`${where}: only a person or on_timeout can leave a wait state.`);
+    if (!isPersons(line)) {
+      if (line.permission !== undefined) problems.push(`${where} has a permission, so it needs an action. A line with no action is the engine's own.`);
+      else if (at(line.from).type === "wait") problems.push(`${where}: only a person or on_timeout can leave a wait state.`);
       if (line.rule === undefined) problems.push(`${where} needs a rule.`);
-      if (line.action !== undefined) problems.push(`${where}: only a person's line has an action.`);
     } else {
+      if (!isText(line.permission)) problems.push(`${where} has an action, so it must name the permission it needs.`);
       const actions = at(line.from).type === "wait" ? own(views, at(line.from).view)?.actions : null;
       if (!actions) problems.push(`${where}: a person can only move a run from a state with a view.`);
       else if (!own(actions, line.action)) problems.push(`${where} needs an action its view has.`);
@@ -194,7 +201,7 @@ export function mapProblems({ manifest, tools, rules, views }) {
 
   for (const [id, state] of Object.entries(states)) {
     if (state.type === "work" && !from(id).length) problems.push(`Nothing leads on from ${id}.`);
-    const sure = from(id).findIndex((line) => line.who === "system" && line.rule === "always");
+    const sure = from(id).findIndex((line) => !isPersons(line) && line.rule === "always");
     if (sure >= 0 && sure < from(id).length - 1) problems.push(`The first line from ${id} that fits is followed, so nothing can come after "always".`);
     if (state.view) for (const action of Object.keys(views[state.view].actions)) if (!from(id).some((line) => line.action === action)) problems.push(`The action ${action} on ${id} leads nowhere.`);
   }
@@ -218,7 +225,7 @@ export function mapProblems({ manifest, tools, rules, views }) {
     if (manifest.start === id) problems.push(`${id} can't be undone, so a run can't start there.`);
     if (timeouts.some(([, to]) => to === id)) problems.push(`${id} can't be undone, so it can't follow from time running out.`);
     for (const line of lines) {
-      if (line.to !== id || line.who !== "system") continue;
+      if (line.to !== id || isPersons(line)) continue;
       if (!line.limit_exception) problems.push(`${id} can't be undone, so the line from ${line.from} needs a person, or limit_exception with a rule.`);
       else if (line.rule === "always") problems.push(`The line from ${line.from} to ${id} needs a real limit. "always" isn't one.`);
     }
@@ -245,6 +252,16 @@ export function markOf(state) {
 
 export const handedSteps = ({ manifest }) => Object.entries(manifest.states).filter(([, state]) => markOf(state)).map(([id, state]) => ({ state: id, ...markOf(state) }));
 
+// The choices of a flow's first step that take values, by name, when the flow starts at a step
+// that waits for a person. A start may carry values for one of them. Only the choices someone
+// with these permissions may make are given. Null when there is none, and for any other flow.
+export function firstChoices({ manifest, views }, permissions) {
+  const state = manifest.states[manifest.start];
+  if (state?.type !== "wait" || !state.view) return null;
+  const takes = Object.entries(views[state.view].actions).filter(([name, shape]) => Object.keys(shape).length && manifest.lines.some((line) => line.from === manifest.start && line.action === name && permissions.includes(line.permission)));
+  return takes.length ? Object.fromEntries(takes) : null;
+}
+
 // The automatic ways to something that can't be undone. The person who publishes accepts them.
 // The same for a run that was handed over: the marked choices that can lead to something that
 // can't be undone, each with the rule that limits it.
@@ -260,8 +277,8 @@ export const limitExceptions = ({ manifest }) => manifest.lines.filter(({ limit_
 export function isFinal({ manifest, tools }, ids, handed = null) {
   const marks = handed === null ? [] : Object.entries(manifest.states).filter(([, state]) => markOf(state));
   const edges = [
-    ...marks.flatMap(([id, state]) => manifest.lines.filter((line) => line.from === id && line.action === markOf(state).action && handed.includes(line.who)).map(({ from, to }) => [from, to])),
-    ...manifest.lines.filter(({ who }) => who === "system").map(({ from, to }) => [from, to]),
+    ...marks.flatMap(([id, state]) => manifest.lines.filter((line) => line.from === id && line.action === markOf(state).action && handed.includes(line.permission)).map(({ from, to }) => [from, to])),
+    ...manifest.lines.filter((line) => !isPersons(line)).map(({ from, to }) => [from, to]),
     ...Object.entries(manifest.states).filter(([, { on_timeout }]) => on_timeout).map(([from, { on_timeout }]) => [from, on_timeout]),
   ];
   return [...reach(ids, edges)].some((id) => manifest.states[id]?.type === "work" && tools[manifest.states[id].tool].labels.destructiveHint);
@@ -328,7 +345,7 @@ function permissionProblems(manifest, tools) {
   if (!isObject(permissions)) return ['The flow needs permissions: what each permission lets someone do, such as { "refunds:approve": "approve a refund" }.'];
   const lines = Array.isArray(manifest.lines) ? manifest.lines.filter(isObject) : [];
   const owners = Object.values(isObject(tools) ? tools : {}).map((tool) => tool?.examplesOwner);
-  const used = new Set([...(Array.isArray(manifest.starts) ? manifest.starts : []), manifest.owner, ...lines.map(({ who }) => who), ...owners].filter((name) => isText(name) && name !== "system"));
+  const used = new Set([...(Array.isArray(manifest.starts) ? manifest.starts : []), manifest.owner, ...lines.map(({ permission }) => permission), ...owners].filter((name) => isText(name)));
   const problems = [];
   for (const name of new Set([...used, ...Object.keys(permissions)])) if (!isPermission(name)) problems.push(`"${name}" can't be a permission. A permission is in small letters, with a colon, such as refunds:approve.`);
   for (const name of used) if (!isText(own(permissions, name))) problems.push(`The permission "${name}" needs a line in permissions that says what it lets someone do.`);

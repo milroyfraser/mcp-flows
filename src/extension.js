@@ -1,12 +1,13 @@
 // Flows as their own part of MCP: the methods of spec/flows.md, for a client that names the
 // extension. A client that doesn't gets the tools in mcp.js, which do the same work.
 //
-// The methods are flows/list, flows/get, flows/start, flows/step, flows/act and flows/runs/list.
+// The methods are flows/list, flows/get, flows/start, flows/step, flows/propose, flows/act and
+// flows/runs/list.
 // Every one answers for the person behind the request, by the same rules as the tools.
 
 import { fromJsonSchema, ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
 import { press } from "./engine.js";
-import { limitExceptions } from "./map.js";
+import { isPersons, limitExceptions } from "./map.js";
 import { newestOf, publicPart } from "./manifest.js";
 import { Refusal } from "./refusal.js";
 import { jsonSchemaOf } from "./shape.js";
@@ -48,7 +49,7 @@ export function flowsExtension({ engine, userOf, onProblem = () => {} }) {
   const newest = () => [...newestOf(engine.flows()).values()];
   const mayStart = (user) => newest().filter(({ manifest }) => manifest.starts?.some((permission) => user.permissions.includes(permission)));
   // Someone has to do with a flow when one of their permissions is named in it.
-  const permissionsOf = ({ manifest }) => new Set([...(manifest.starts ?? []), manifest.owner, ...manifest.lines.map(({ who }) => who)]);
+  const permissionsOf = ({ manifest }) => new Set([...(manifest.starts ?? []), manifest.owner, ...manifest.lines.filter(isPersons).map(({ permission }) => permission)]);
 
   const listed = (definition) => {
     const { flow, version, title, description, input, states } = definition.manifest;
@@ -69,7 +70,9 @@ export function flowsExtension({ engine, userOf, onProblem = () => {} }) {
   function stepOf(id, user, context) {
     const { view, code } = engine.show(id, user);
     const { waits_for: waitsFor, waits_for_words: waitsForWords, handed_over: handedOver, ...rest } = view;
-    return { step: { ...rest, waitsFor, waitsForWords, handedOver }, ...(named(context)?.proof === true ? { _meta: { [FLOWS]: { proof: code } } } : {}) };
+    // Handing over is an experiment of this engine, and no part of the spec. A step only has
+    // the key on a run that was handed over.
+    return { step: { ...rest, waitsFor, waitsForWords, ...(handedOver ? { handedOver } : {}) }, ...(named(context)?.proof === true ? { _meta: { [FLOWS]: { proof: code } } } : {}) };
   }
 
   const answer = (work) => async (params, context) => {
@@ -117,14 +120,15 @@ export function flowsExtension({ engine, userOf, onProblem = () => {} }) {
 
       add(
         "flows/start",
-        { params: object({ name: TEXT, input: { type: "object" } }, ["name"]) },
-        answer(async ({ name, input = {} }, user, context) => {
+        { params: object({ name: TEXT, input: { type: "object" }, propose: { type: "object", properties: { action: TEXT, data: { type: "object" } }, required: ["action", "data"], additionalProperties: false } }, ["name"]) },
+        answer(async ({ name, input = {}, propose }, user, context) => {
           const definition = mayStart(user).find(({ manifest }) => manifest.flow === name);
           if (!definition) throw new Refusal(404, "no_flow", "There's no such flow.");
           const { flow, version } = definition.manifest;
-          const run = await engine.start({ flow, version, input, user });
+          const run = await engine.start({ flow, version, input, user, ...(propose ? { propose } : {}) });
           // `already` says that no new run was made: this is the open one for the same thing.
-          return { ...stepOf(run.id, user, context), ...(run.already ? { already: true } : {}) };
+          // `proposed` says whether the values that came with the start are now in the step's draft.
+          return { ...stepOf(run.id, user, context), ...(run.already ? { already: true } : {}), ...(run.proposed === undefined ? {} : { proposed: run.proposed }), ...(run.why === undefined ? {} : { why: run.why }) };
         }),
       );
 
@@ -132,6 +136,17 @@ export function flowsExtension({ engine, userOf, onProblem = () => {} }) {
         "flows/step",
         { params: object({ run: TEXT }, ["run"]) },
         answer(({ run }, user, context) => stepOf(run, user, context)),
+      );
+
+      // Values the person gave in the conversation, for one action of the run's step. It chooses
+      // nothing, so it needs no proof: the step then has them in `draft`, and a press sends them.
+      add(
+        "flows/propose",
+        { params: object({ run: TEXT, step: { type: "integer" }, action: TEXT, data: { type: "object" } }, ["run", "step", "action", "data"]) },
+        answer(({ run, step, action, data }, user, context) => {
+          engine.propose({ run, step, action, data, user });
+          return stepOf(run, user, context);
+        }),
       );
 
       add(

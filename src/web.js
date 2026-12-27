@@ -59,11 +59,14 @@ function lineOf({ kind, who, name, from_state: from, to_state: to, problem, mode
   if (kind === "move" && to === "cancelled") return `${who} cancelled it.`;
   if (kind === "move") {
     const forgot = Array.isArray(input?.forgot) && input.forgot.length ? ` What ${namesOf(input.forgot)} gave before no longer counts.` : "";
-    const over = input?.handover_ended ? " The run no longer goes on without a person: the handover covered what was forgotten." : "";
+    // An older line only says `true`: then what was forgotten tells which of the two it was.
+    const why = input?.handover_ended === true ? (forgot ? "forgot" : "came_back") : input?.handover_ended;
+    const over = !why ? "" : why === "forgot" ? " The run no longer goes on without a person: the handover covered what was forgotten." : " The run no longer goes on without a person: it came back to a step the handover had let pass once.";
     return `${name === "on_timeout" ? "Nobody answered in time, so it went" : "Went"} ${placeOf(to)}.${forgot}${over}`;
   }
   if (kind === "tool" && !problem) return `${name} did its work${model ? `, with ${model}` : ""}.`;
-  return problem;
+  // A run that needs a person no longer goes on without one.
+  return kind === "problem" && input?.handover_ended ? `${problem} The handover is over: the run needed a person.` : problem;
 }
 
 export function createWeb({ engine, onProblem = () => {} }) {
@@ -99,7 +102,7 @@ export function createWeb({ engine, onProblem = () => {} }) {
     // whoever can't answer it reads who the run waited for, as the open step tells them too.
     const placeOf = (full) => (state) => {
       const { type } = own(states, state) ?? {};
-      const whos = [...new Set(definition?.manifest.lines.filter((line) => line.from === state && line.action !== undefined).map(({ who }) => who) ?? [])];
+      const whos = [...new Set(definition?.manifest.lines.filter((line) => line.from === state && line.action !== undefined).map(({ permission }) => permission) ?? [])];
       // A step that waits for nobody, only for its time, is nobody's question.
       if (full || type !== "wait" || !whos.length || whos.some((permission) => user.permissions.includes(permission))) return `to "${titleOf(state)}"`;
       return `on to wait for someone who may ${whos.map((permission) => definition.manifest.permissions[permission]).join(" or ")}`;
@@ -113,7 +116,7 @@ export function createWeb({ engine, onProblem = () => {} }) {
         const full = all || (seen !== null && entry.id <= seen);
         const { id: number, at, kind, input, output, model, cost, ms } = entry;
         // What went wrong can quote what a tool was given, so it's part of the step.
-        const line = { id: number, at, kind, text: !full && entry.problem ? "Something went wrong at this step." : lineOf(entry, placeOf(full), labelOf, namesOf(full)) };
+        const line = { id: number, at, kind, text: !full && entry.problem ? `Something went wrong at this step.${input?.handover_ended ? " The handover is over: the run needed a person." : ""}` : lineOf(entry, placeOf(full), labelOf, namesOf(full)) };
         return full ? { ...line, input, output, model, cost, ms } : line;
       });
     try {

@@ -42,7 +42,7 @@ test("a server says that it knows flows, and a client that doesn't say so gets t
   const { ask } = setUp();
   const found = await ask(clerk, "server/discover");
   assert.deepEqual(found.capabilities.extensions, { [FLOWS]: { revision: REVISION } });
-  for (const method of ["flows/list", "flows/get", "flows/start", "flows/step", "flows/act", "flows/runs/list"]) {
+  for (const method of ["flows/list", "flows/get", "flows/start", "flows/step", "flows/propose", "flows/act", "flows/runs/list"]) {
     for (const capabilities of [{}, { extensions: {} }, { extensions: { "com.example/other": {} } }, { extensions: { [FLOWS]: {} } }, { extensions: { [FLOWS]: { revision: "9.9" } } }]) {
       assert.deepEqual(await ask(clerk, method, { name: "test.refund", run: "r", step: 0, action: "a" }, capabilities), { error: { code: -32601, message: "Method not found" } });
     }
@@ -63,7 +63,7 @@ test("a person lists the flows they may start, and can look at the map of a flow
 
   const { flow } = await ask(manager, "flows/get", { name: "test.refund" });
   assert.deepEqual([flow.flow, flow.version, flow.start], ["test.refund", "1.0.0", refund.manifest.start]);
-  assert.ok(flow.lines.some(({ who, action }) => who === "refunds:approve" && action === "approve"));
+  assert.ok(flow.lines.some(({ permission, action }) => permission === "refunds:approve" && action === "approve"));
   assert.equal((await ask(manager, "flows/get", { name: "test.refund", version: "1.0.0" })).flow.version, "1.0.0");
   const none = refused("no_flow", "There's no such flow.");
   assert.deepEqual(await ask(other, "flows/get", { name: "test.refund" }), none);
@@ -131,6 +131,56 @@ test("a run starts, waits, and moves on a press that carries the proof", async (
   assert.deepEqual([done.step.status, done.step.group, done.step.title], ["ended", "acted", "Refunded"]);
   assert.equal(done._meta?.[FLOWS].proof.length > 20, true);
   assert.equal(engine.history(run).findLast(({ kind }) => kind === "action").via, "view");
+});
+
+test("a client proposes values at any step, and that chooses nothing", async () => {
+  const { engine, ask } = setUp();
+  const run = (await ask(clerk, "flows/start", { name: "test.refund", input: order })).step.run;
+  const { step } = (await ask(manager, "flows/step", { run })).step;
+  const propose = (params, user = manager) => ask(user, "flows/propose", { run, step, ...params });
+  const before = engine.history(run).length;
+
+  // The approver's step, well after the start. The step that comes back has the draft.
+  const proposed = await propose({ action: "reject", data: { reason: "Too late." } });
+  assert.deepEqual(proposed.step.draft, { action: "reject", fields: [{ name: "reason", label: "Reason", type: "text", value: "Too late." }], missing: [] });
+  // It moved nothing and wrote no line in the history. A proposal needs no proof.
+  assert.deepEqual([proposed.step.step, proposed.step.state, engine.history(run).length], [step, "review", before]);
+  // Another approver gets it in their step too, and a proposal for another choice takes its place.
+  assert.equal((await ask(manager2, "flows/step", { run })).step.draft.action, "reject");
+  const changed = await propose({ action: "change", data: { amount: { cents: 8000, currency: "EUR" } } });
+  assert.equal(changed.step.draft.action, "change");
+
+  // The press is still the person's, and it sends what was proposed.
+  const done = await ask(manager, "flows/act", { run, step, action: "change", data: { amount: { cents: 8000, currency: "EUR" } } });
+  assert.equal(done.step.text, "Refund 80.00 EUR for order o-1?");
+  assert.equal(done.step.draft, null);
+
+  // Bad input is refused by the method as by the tool, with the same reason and the same words.
+  const now = done.step.step;
+  const tool = async (params, user = manager) => (await ask(user, "tools/call", { name: "flows_propose", arguments: { run, step: now, ...params } })).structuredContent;
+  const cases = [
+    [{ action: "change", data: { amount: "80 euro" } }, manager, "bad_data"],
+    [{ action: "change", data: { colour: "red" } }, manager, "bad_data"],
+    [{ action: "change", data: {} }, manager, "bad_data"],
+    [{ action: "no_such", data: { amount: { cents: 1, currency: "EUR" } } }, manager, "no_action"],
+    [{ action: "approve", data: { amount: { cents: 1, currency: "EUR" } } }, manager, "nothing_to_propose"],
+    // Someone without the permission: the clerk started the run, and may not make the choice.
+    [{ action: "reject", data: { reason: "No." } }, clerk, "not_allowed"],
+    // Someone with no part in the run.
+    [{ action: "reject", data: { reason: "No." } }, other, "not_allowed"],
+  ];
+  for (const [params, user, reason] of cases) {
+    const viaMethod = await ask(user, "flows/propose", { run, step: now, ...params });
+    const viaTool = await tool(params, user);
+    assert.deepEqual([viaMethod.error.code, viaMethod.error.data.reason, viaMethod.error.message], [REFUSED, reason, viaTool.message], JSON.stringify(params));
+    assert.equal(viaTool.refused, reason);
+  }
+  // A step that is over.
+  const stale = await ask(manager, "flows/propose", { run, step, action: "reject", data: { reason: "No." } });
+  assert.deepEqual([stale.error.data.reason, stale.error.message], ["outdated_view", (await ask(manager, "tools/call", { name: "flows_propose", arguments: { run, step, action: "reject", data: { reason: "No." } } })).structuredContent.message]);
+  // The call must name all four.
+  assert.equal((await ask(manager, "flows/propose", { run, step: now, action: "reject" })).error.code, -32602);
+  assert.equal(engine.run(run).draft, null);
 });
 
 test("a person lists their runs by group", async () => {

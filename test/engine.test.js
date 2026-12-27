@@ -277,7 +277,7 @@ test("someone a run doesn't wait for is told who it waits for, in the flow's own
   // When more than one permission can press, each is said.
   const two = changed((manifest) => {
     manifest.permissions["refunds:reject"] = "say no to a refund";
-    manifest.lines.push({ from: "review", to: "rejected", who: "refunds:reject", action: "reject" });
+    manifest.lines.push({ from: "review", to: "rejected", permission: "refunds:reject", action: "reject" });
   });
   const both = setUp({ flows: [two] });
   const shown = both.engine.show((await both.start()).id, clerk).view;

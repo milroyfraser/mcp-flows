@@ -18,7 +18,7 @@ The map holds names and places, never code or sums. `test/fixtures/refund` is a 
 | `flow`, `version` | The name, such as `refund.request`, and a version such as `1.0.0` |
 | `title`, `description` | For people, and for the AI client that offers the flow |
 | `input` | The shape of what a run starts with |
-| `permissions` | Each permission the flow names, with what it lets someone do, such as `{ "refunds:approve": "approve a refund" }`. The words finish the sentence "someone who may ...". Every permission in `starts`, `owner`, a line's `who` and a tool's `examplesOwner` must be here, and nothing else. See [Who may do what](../guide/06-who-may-do-what.md) |
+| `permissions` | Each permission the flow names, with what it lets someone do, such as `{ "refunds:approve": "approve a refund" }`. The words finish the sentence "someone who may ...". Every permission in `starts`, `owner`, a line's `permission` and a tool's `examplesOwner` must be here, and nothing else. See [Who may do what](../guide/06-who-may-do-what.md) |
 | `starts` | The permissions that may start a run. It can be left out when there's a `starts_on` |
 | `starts_on` | The event that starts a run, such as `{ "connection": "payments", "event": "payment.failed" }` |
 | `unique` | What a run is about, as a list of field names, such as `["order_id"]`. The same person then has one open run for it. `[]` means one open run for each person. See [One open run for one thing](../guide/05-running-and-waiting.md#one-open-run-for-one-thing) |
@@ -37,13 +37,7 @@ The map holds names and places, never code or sums. `test/fixtures/refund` is a 
 
 Every flow also has `needs_person` and `cancelled`. A file can't define them. A wait whose time runs out follows `on_timeout`, or goes to `needs_person` when there is none. Times look like `30s`, `10m`, `2h` or `3d`.
 
-`without_person` names one action of the state's view, such as `"approve"`. It marks a step that may go on without a person, once a person has handed the run over. The action must have nothing to fill in. A step without the mark always asks.
-
-It can also be `{ "action": "approve", "when": "isSmall" }`. `when` names one of the flow's rules. It is asked only when nobody is there, and it must say yes together with the rule on the action's line. A person's own press doesn't go by it. So the run can do less by itself than a person may do, never more.
-
-When a run makes the marked choice by itself, that step's data gets `without_person: true`. It is gone once the run is at that step again. Rules can read it, as `review.without_person`. `takes` can't. No view can have a field of that name.
-
-Where the marked choice can lead to a tool that can't be undone, the mark must have `when`. Whoever publishes the flow accepts that limit, as with `limit_exception`. See [Asking a person](../guide/04-asking-a-person.md#handing-over).
+`without_person` belongs to an experiment of this engine. See [An experiment: handing over](#an-experiment-handing-over).
 
 `takes` says where each field of a tool or a view comes from: `input.amount`, or a state's own result, such as `review.amount`. A list of places means the first one that has a value.
 
@@ -52,10 +46,10 @@ Where the marked choice can lead to a tool that can't be undone, the mark must h
 | Part | Meaning |
 | --- | --- |
 | `from`, `to` | The two states |
-| `who` | A permission, such as `refunds:approve`, or `system` |
-| `action` | For a person: the view's action that moves the run |
-| `rule` | The name of a code function that reads the run's data and gives true or false. A system line must have one. `always` is built in |
-| `limit_exception` | `true` lets a system line lead to a tool that can't be undone. It needs a real rule, and the publisher has to accept it |
+| `permission` | On a person's line: the permission it needs, such as `refunds:approve` |
+| `action` | On a person's line: the view's action that moves the run |
+| `rule` | The name of a code function that reads the run's data and gives true or false. The engine's own line must have one. `always` is built in |
+| `limit_exception` | `true` lets one of the engine's own lines lead to a tool that can't be undone. It needs a real rule, and the publisher has to accept it |
 | `forgets` | A list of states. When a run takes the line, what those states gave is dropped, so a second round doesn't read the first. See [Going back](../guide/03-writing-a-flow.md#going-back) |
 
 About `forgets`:
@@ -63,7 +57,13 @@ About `forgets`:
 - It belongs to lines only. A state's `on_timeout` can't forget. Let it lead to a `work` state, and put `forgets` on the line after that.
 - The check follows the lines. A forgotten state has no value until the run has passed it again. A state that can be reached before that, and takes a value from it, needs a second place in `takes` or a type that may be left out.
 - The run's history names the states a move forgot.
-- A handover ends when a line forgets the state the run was at when it was handed over, or a marked state the run has been at since. The run then asks a person at its marked steps again, and can be handed over again.
+
+A person's line names the permission it needs, and the action that takes it. A line with no `action` is the engine's own: it has no `permission`, and the engine takes it by itself when its rule says yes.
+
+```json
+{ "from": "review", "to": "rejected", "permission": "refunds:approve", "action": "reject" }
+{ "from": "look_up", "to": "sort_reason", "rule": "always" }
+```
 
 The first line in the file that fits is followed. If none fits, the run goes to `needs_person`.
 
@@ -163,9 +163,8 @@ A shape is a flat list of fields. The types are `string` (one line), `text`, `in
 | `ends` | The end state, or `needs_person` |
 | `input` | What the run starts with. When only an event can start it, this is the event's data |
 | `gives` | Answers the sandbox wouldn't give. They are used first, in order, and then the tool itself is asked |
-| `handed_over` | `true` hands the run over right after it starts, so its marked steps go on without a person. The walk's giver holds every permission the marked choices need, and the owner's |
 
-The walks pass when each one ends where it says. Together they must take every line, let every `on_timeout` happen, use every code tool itself at least once, and let every step marked `without_person` go on without a person once. A line of a marked choice counts as taken when a handed-over run took it by itself, and a person must still make that choice in some walk.
+The walks pass when each one ends where it says. Together they must take every line, let every `on_timeout` happen, use every code tool itself at least once.
 
 ## Publishing
 
@@ -181,3 +180,25 @@ The walks pass when each one ends where it says. Together they must take every l
 - Every prompt tool has examples, an owner for them, a model it's allowed to use, and answers that can be scored.
 - A person or an event can start it.
 - The file holds nothing that looks like a key.
+
+## An experiment: handing over
+
+> **An experiment in this engine, not part of the proposal.** Only the sandbox can turn it on, with `FLOWS_LEVEL=hand_over`. Without that, a step that waits for a person always asks one, and none of this happens.
+
+`without_person` names one action of the state's view, such as `"approve"`. It marks a step that may go on without a person, once a person has handed the run over. The action must have nothing to fill in. A step without the mark always asks.
+
+It can also be `{ "action": "approve", "when": "isSmall" }`. `when` names one of the flow's rules. It is asked only when nobody is there, and it must say yes together with the rule on the action's line. A person's own press doesn't go by it. So the run can do less by itself than a person may do, never more.
+
+When a run makes the marked choice by itself, that step's data gets `without_person: true`. It is gone once the run is at that step again. Rules can read it, as `review.without_person`. `takes` can't. No view can have a field of that name.
+
+Where the marked choice can lead to a tool that can't be undone, the mark must have `when`. Whoever publishes the flow accepts that limit, as with `limit_exception`. See [Asking a person](../guide/04-asking-a-person.md#an-experiment-handing-over).
+
+- A handover ends when a line forgets the state the run was at when it was handed over, or a marked state the run has been at since. It also ends when the run comes back to a marked state without such a line, and when the run stops and needs a person. The run then asks a person at its marked steps again, and can be handed over again.
+
+A walk may have `handed_over`:
+
+| Key | What it is |
+| --- | --- |
+| `handed_over` | `true` hands the run over right after it starts, so its marked steps go on without a person. The walk's giver holds every permission the marked choices need, and the owner's |
+
+The walks must also let every step marked `without_person` go on without a person once. A line of a marked choice counts as taken when a handed-over run took it by itself, and a person must still make that choice in some walk.
