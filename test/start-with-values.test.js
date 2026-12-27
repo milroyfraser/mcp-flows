@@ -209,6 +209,21 @@ test("the start tools of the other examples are as they were", async () => {
   }
 });
 
+test("a start with values finds the open run also when its first step's time has just passed", async (t) => {
+  const files = mkdtempSync(join(tmpdir(), "flows-"));
+  t.after(() => rmSync(files, { recursive: true }));
+  const world = { time: Date.now() };
+  const connections = { orders: fakeOrders({ file: join(files, "orders.jsonl") }), payments: fakePayments({ file: join(files, "payments.jsonl") }), database: { find: () => ({ known: true }) } };
+  const engine = createEngine({ store: openStore({ environment: "sandbox", now: () => world.time }), flows: [refund], environment: { name: "sandbox", connections }, now: () => world.time });
+  const start = (propose) => engine.start({ flow: "refund.request", version: "1.0.0", input: { order_id: "1004" }, user: clerk, ...(propose ? { propose } : {}) });
+  const first = await start();
+  // The time is up, and the clock hasn't moved the run yet.
+  world.time = first.wait_until;
+  const late = await start({ action: "send", data: { amount: eur(500) } });
+  assert.deepEqual([late.id, late.already, late.proposed, late.why], [first.id, true, false, "The time for the run's first step has passed, so the values weren't proposed. Open the run to see where it is."]);
+  assert.equal(engine.runs().length, 1);
+});
+
 test("someone who can't make the first step's choice isn't offered its values at the start", async (t) => {
   // The same flow, but only an approver may send the request.
   const manifest = structuredClone(refund.manifest);
