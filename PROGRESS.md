@@ -2,6 +2,15 @@
 
 The steps are the build order in the handover document.
 
+## 27 December 2026: what the second review found
+
+**Works, with tests**
+
+- A handover also ends when a line forgets a marked step the run has been at since the handover. So one given before the first request has one round, and a request that is sent again waits for a person.
+- Only the person a run waits for can hand it over, once the run has been at a marked step. Before that, someone with a part in the run still can.
+- The web history names a step that waits for nobody by its title.
+- What a run is about has the same label before and after the first choice. Someone who made a choice reads it only as it was when they chose.
+
 ## 27 December 2026: three things from a test with two people
 
 **Works, with tests**
