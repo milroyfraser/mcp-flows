@@ -70,7 +70,9 @@ export function flowsExtension({ engine, userOf, onProblem = () => {} }) {
   function stepOf(id, user, context) {
     const { view, code } = engine.show(id, user);
     const { waits_for: waitsFor, waits_for_words: waitsForWords, handed_over: handedOver, ...rest } = view;
-    return { step: { ...rest, waitsFor, waitsForWords, handedOver }, ...(named(context)?.proof === true ? { _meta: { [FLOWS]: { proof: code } } } : {}) };
+    // Handing over is an experiment of this engine, and no part of the spec. A step only has
+    // the key on a run that was handed over.
+    return { step: { ...rest, waitsFor, waitsForWords, ...(handedOver ? { handedOver } : {}) }, ...(named(context)?.proof === true ? { _meta: { [FLOWS]: { proof: code } } } : {}) };
   }
 
   const answer = (work) => async (params, context) => {

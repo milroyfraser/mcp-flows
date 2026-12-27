@@ -37,13 +37,7 @@ The map holds names and places, never code or sums. `test/fixtures/refund` is a 
 
 Every flow also has `needs_person` and `cancelled`. A file can't define them. A wait whose time runs out follows `on_timeout`, or goes to `needs_person` when there is none. Times look like `30s`, `10m`, `2h` or `3d`.
 
-`without_person` names one action of the state's view, such as `"approve"`. It marks a step that may go on without a person, once a person has handed the run over. The action must have nothing to fill in. A step without the mark always asks.
-
-It can also be `{ "action": "approve", "when": "isSmall" }`. `when` names one of the flow's rules. It is asked only when nobody is there, and it must say yes together with the rule on the action's line. A person's own press doesn't go by it. So the run can do less by itself than a person may do, never more.
-
-When a run makes the marked choice by itself, that step's data gets `without_person: true`. It is gone once the run is at that step again. Rules can read it, as `review.without_person`. `takes` can't. No view can have a field of that name.
-
-Where the marked choice can lead to a tool that can't be undone, the mark must have `when`. Whoever publishes the flow accepts that limit, as with `limit_exception`. See [Asking a person](../guide/04-asking-a-person.md#handing-over).
+`without_person` belongs to an experiment of this engine. See [An experiment: handing over](#an-experiment-handing-over).
 
 `takes` says where each field of a tool or a view comes from: `input.amount`, or a state's own result, such as `review.amount`. A list of places means the first one that has a value.
 
@@ -63,7 +57,6 @@ About `forgets`:
 - It belongs to lines only. A state's `on_timeout` can't forget. Let it lead to a `work` state, and put `forgets` on the line after that.
 - The check follows the lines. A forgotten state has no value until the run has passed it again. A state that can be reached before that, and takes a value from it, needs a second place in `takes` or a type that may be left out.
 - The run's history names the states a move forgot.
-- A handover ends when a line forgets the state the run was at when it was handed over, or a marked state the run has been at since. It also ends when the run comes back to a marked state without such a line. The run then asks a person at its marked steps again, and can be handed over again.
 
 A person's line names the permission it needs, and the action that takes it. A line with no `action` is the engine's own: it has no `permission`, and the engine takes it by itself when its rule says yes.
 
@@ -170,9 +163,8 @@ A shape is a flat list of fields. The types are `string` (one line), `text`, `in
 | `ends` | The end state, or `needs_person` |
 | `input` | What the run starts with. When only an event can start it, this is the event's data |
 | `gives` | Answers the sandbox wouldn't give. They are used first, in order, and then the tool itself is asked |
-| `handed_over` | `true` hands the run over right after it starts, so its marked steps go on without a person. The walk's giver holds every permission the marked choices need, and the owner's |
 
-The walks pass when each one ends where it says. Together they must take every line, let every `on_timeout` happen, use every code tool itself at least once, and let every step marked `without_person` go on without a person once. A line of a marked choice counts as taken when a handed-over run took it by itself, and a person must still make that choice in some walk.
+The walks pass when each one ends where it says. Together they must take every line, let every `on_timeout` happen, use every code tool itself at least once.
 
 ## Publishing
 
@@ -188,3 +180,25 @@ The walks pass when each one ends where it says. Together they must take every l
 - Every prompt tool has examples, an owner for them, a model it's allowed to use, and answers that can be scored.
 - A person or an event can start it.
 - The file holds nothing that looks like a key.
+
+## An experiment: handing over
+
+> **An experiment in this engine, not part of the proposal.** Only the sandbox can turn it on, with `FLOWS_LEVEL=hand_over`. Without that, a step that waits for a person always asks one, and none of this happens.
+
+`without_person` names one action of the state's view, such as `"approve"`. It marks a step that may go on without a person, once a person has handed the run over. The action must have nothing to fill in. A step without the mark always asks.
+
+It can also be `{ "action": "approve", "when": "isSmall" }`. `when` names one of the flow's rules. It is asked only when nobody is there, and it must say yes together with the rule on the action's line. A person's own press doesn't go by it. So the run can do less by itself than a person may do, never more.
+
+When a run makes the marked choice by itself, that step's data gets `without_person: true`. It is gone once the run is at that step again. Rules can read it, as `review.without_person`. `takes` can't. No view can have a field of that name.
+
+Where the marked choice can lead to a tool that can't be undone, the mark must have `when`. Whoever publishes the flow accepts that limit, as with `limit_exception`. See [Asking a person](../guide/04-asking-a-person.md#an-experiment-handing-over).
+
+- A handover ends when a line forgets the state the run was at when it was handed over, or a marked state the run has been at since. It also ends when the run comes back to a marked state without such a line, and when the run stops and needs a person. The run then asks a person at its marked steps again, and can be handed over again.
+
+A walk may have `handed_over`:
+
+| Key | What it is |
+| --- | --- |
+| `handed_over` | `true` hands the run over right after it starts, so its marked steps go on without a person. The walk's giver holds every permission the marked choices need, and the owner's |
+
+The walks must also let every step marked `without_person` go on without a person once. A line of a marked choice counts as taken when a handed-over run took it by itself, and a person must still make that choice in some walk.
