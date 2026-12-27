@@ -87,6 +87,7 @@ Changing a fact goes the same way. The person says "make the title shorter: Hell
 A few things follow from this:
 
 - **The AI can propose, never confirm.** Only a press on the card sends the values. A choice that can't be undone still needs the person's own press, [held or made twice](#choices-that-cant-be-undone).
+- **A part is kept.** "A refund for order 1004" gives the order and nothing else. The card shows the order, and says what the choice still needs. The button works once nothing is missing.
 - **One proposal at a time.** A new one for the same choice adds to the last. One for another choice takes its place.
 - **A value that is proposed as empty is shown as "(empty)".** Nothing is sent that the card didn't show.
 - **A choice whose fields may all be left out needs nothing first.** Its button works from the start.
