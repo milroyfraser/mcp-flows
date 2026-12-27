@@ -2,6 +2,25 @@
 
 The steps are the build order in the handover document.
 
+## 27 December 2026: permissions, not roles
+
+A decision from Milroy: a flow names permissions, shaped like OAuth scopes, so they line up with OAuth and with the scope of an MCP or API token. How a person comes to hold one is the server's own business. It is a breaking change to format 0.1, which is still a draft.
+
+**Works, with tests**
+
+- A permission is named `thing:action`, such as `refunds:approve`. `starts`, `owner`, a line's `who` and a tool's `examplesOwner` hold permissions.
+- `permissions` in `flow.json` says each one in plain words. The check refuses a flow that uses one without its words, or that describes one nothing uses.
+- A person reads the words, not the name: "Waits for someone who may approve a refund." A step carries both, as `waits_for` and `waits_for_words`.
+- Users hold permissions: `npm run user -- add ana refunds:request`, and `npm run user -- permissions ana refunds:approve`. A bare word such as `editor` is refused.
+- A token's scopes are the permissions its person holds, and the server lists every permission its flows name as `scopes_supported`.
+- The five example flows, the quickstart and the tests use permissions. A database from before gets its columns renamed and keeps its rows.
+
+**Not built**
+
+- A client can't ask for a token with fewer scopes than its person holds.
+- A database from before still holds the old role names for each user. A user with `all` works as before. Give the others their permissions again with `npm run user -- permissions`.
+- A flow that was published before has no `permissions`, so it doesn't load. Publish it again.
+
 ## 27 December 2026: one open run for one thing
 
 Found in the first try in a real AI client: asking for the same refund in a second chat made a second run.

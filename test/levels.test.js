@@ -17,9 +17,9 @@ const marked = (change = {}) => {
   Object.assign(manifest.states.review, change);
   return defineFlow(manifest, { ...refund, rules: { ...rules, underLimit: ({ input, review }) => (review?.amount ?? input.amount).cents < 20000 } });
 };
-const clerk = { id: "cy", roles: ["clerk"] };
-const manager = { id: "ben", roles: ["manager"] };
-const operator = { id: "kim", roles: ["operator"] };
+const clerk = { id: "cy", permissions: ["refunds:request"] };
+const manager = { id: "ben", permissions: ["refunds:approve"] };
+const operator = { id: "kim", permissions: ["refunds:support"] };
 const eur = (cents) => ({ cents, currency: "EUR" });
 const connections = { database: { find: () => ({ known: true }) }, payments: { refund: () => ({ refund_id: "r-1" }) } };
 
@@ -75,7 +75,7 @@ test("a person hands a run over with a press on the card, and its marked step go
   const done = await handOver(run);
   assert.deepEqual([done.state, done.handed_by], ["done", "ben"]);
   const [gave, chose] = engine.history(run.id).filter(({ kind }) => kind === "action");
-  assert.deepEqual([gave.who, gave.name, gave.via, gave.input], ["ben", "hand_over", "card", { steps: [{ state: "review", action: "approve", when: "underLimit" }], roles: ["manager"] }]);
+  assert.deepEqual([gave.who, gave.name, gave.via, gave.input], ["ben", "hand_over", "card", { steps: [{ state: "review", action: "approve", when: "underLimit" }], permissions: ["refunds:approve"] }]);
   assert.deepEqual([chose.who, chose.name, chose.via, chose.input], ["system", "approve", null, { handed_over_by: "ben" }]);
   assert.equal(engine.show(run.id, manager).view.handed_over, true);
 });
@@ -212,19 +212,20 @@ test("trying again on a handed-over run that is stuck at a marked step needs the
   await assert.rejects(engine.tryAgain({ run: run.id, step: stuck.step, user: operator }), { code: "needs_card" });
 });
 
-test("only the choices of the roles that were given away are made", async () => {
+test("only the choices of the permissions that were given away are made", async () => {
   // A director may approve any amount. A manager only up to the limit.
   const manifest = structuredClone(marked().manifest);
+  manifest.permissions["refunds:approve_any"] = "approve a refund of any size";
   manifest.states.review.without_person = { action: "approve", when: "mayGoOn" };
-  manifest.lines.splice(manifest.lines.findIndex(({ action }) => action === "approve") + 1, 0, { from: "review", to: "pay_out", who: "director", action: "approve" });
+  manifest.lines.splice(manifest.lines.findIndex(({ action }) => action === "approve") + 1, 0, { from: "review", to: "pay_out", who: "refunds:approve_any", action: "approve" });
   const flow = defineFlow(manifest, { ...refund, rules: { ...rules, underLimit: marked().rules.underLimit, mayGoOn: () => true } });
   const { engine, start, handOver } = setUp({ flow });
   const big = await start(50000);
-  // Their other roles are not kept: they have nothing to do with this run.
-  const waiting = await handOver(big, { id: "ben", roles: ["manager", "clerk", "cook"] });
-  assert.deepEqual([waiting.state, waiting.handed_roles], ["review", ["manager"]]);
+  // Their other permissions are not kept: they have nothing to do with this run.
+  const waiting = await handOver(big, { id: "ben", permissions: ["refunds:approve", "refunds:request", "kitchen:cook"] });
+  assert.deepEqual([waiting.state, waiting.handed_permissions], ["review", ["refunds:approve"]]);
   // The director hands another run over, and theirs goes through.
-  const director = { id: "dee", roles: ["director"] };
+  const director = { id: "dee", permissions: ["refunds:approve_any"] };
   assert.equal((await handOver(await start(50000), director)).state, "done");
 });
 
@@ -281,7 +282,7 @@ test("the walks have to hand a run over once for every marked step", async () =>
   assert.deepEqual((await walk([...walks, { ...handed, handed_over: "yes" }])).problems, ['"Handed over": handed_over is true or false.']);
   // The run's own choice walks the line, but a person's press is still another way through it.
   const noPerson = walks.filter(({ steps }) => !steps.some(({ action }) => action === "approve"));
-  assert.deepEqual((await walk([...noPerson, handed])).problems.filter((problem) => problem.includes("approve")), ["No walk has a person choose approve at review."]);
+  assert.deepEqual((await walk([...noPerson, handed])).problems.filter((problem) => problem.includes(" approve ")), ["No walk has a person choose approve at review."]);
   // A walk can't hand over a run of a flow that marks nothing.
   const plain = await walkFlow({ definition: refund, walks: [...walks, handed], connections });
   assert.deepEqual(plain.problems, ['"Handed over": it couldn\'t be handed over: You can\'t hand this run over.']);
