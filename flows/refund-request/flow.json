@@ -34,8 +34,7 @@
         "reason": "request.reason",
         "kind": ["review.kind", "sort_reason.kind"]
       },
-      "time_limit": "3d",
-      "without_person": { "action": "approve", "when": "isSmall" }
+      "time_limit": "3d"
     },
     "sent_back": { "type": "work", "title": "Send it back", "tool": "refund.send_back", "takes": { "note": "review.note" } },
     "pay_out": { "type": "work", "title": "Pay it back", "tool": "refund.pay", "takes": { "order_id": "request.order_id", "amount": "request.amount" } },
@@ -49,7 +48,6 @@
     { "from": "look_up", "to": "sort_reason", "rule": "always" },
     { "from": "sort_reason", "to": "pay_small", "rule": "isSmallAndSimple", "limit_exception": true },
     { "from": "sort_reason", "to": "review", "rule": "always" },
-    { "from": "review", "to": "pay_small", "permission": "refunds:approve", "action": "approve", "rule": "approvedByItself" },
     { "from": "review", "to": "pay_out", "permission": "refunds:approve", "action": "approve", "rule": "canBePaid" },
     { "from": "review", "to": "rejected", "permission": "refunds:approve", "action": "reject" },
     { "from": "review", "to": "review", "permission": "refunds:approve", "action": "correct" },

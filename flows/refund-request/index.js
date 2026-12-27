@@ -115,12 +115,6 @@ export const rules = {
   // Earlier refunds of the same order count too, so a large one can't go through in small parts.
   isSmallAndSimple: ({ request: { amount }, look_up, sort_reason }) => look_up.can_pay && SIMPLE.includes(sort_reason.kind) && underLimit({ amount }, look_up),
   wasPaid: ({ pay_small }) => pay_small.refund_id !== undefined,
-  // Asked only when nobody is there: a run that was handed over approves by itself under the
-  // limit, and the manager still decides about the rest.
-  isSmall: ({ request: { amount }, look_up, pay_small }) => underLimit({ amount }, { refunded: pay_small?.refunded ?? look_up.refunded }),
-  // An approval that nobody gave goes the careful way: refund.pay_small looks at the limit once
-  // more right before it pays, so requests that come in together can't pass it.
-  approvedByItself: ({ review, look_up, pay_small }) => review.without_person === true && (pay_small ?? look_up).can_pay,
   // The newest look counts.
   canBePaid: ({ look_up, pay_small }) => (pay_small ?? look_up).can_pay,
 };
