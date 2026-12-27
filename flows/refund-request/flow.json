@@ -5,9 +5,10 @@
   "title": "Ask for a refund",
   "description": "Asks for a refund of an order. The person says which order, how much and why, in their own words. Pass the order at the start when they name it. A small refund with a simple reason is paid at once. A manager decides about every other one.",
   "input": { "order_id": "string?" },
-  "starts": ["clerk"],
+  "permissions": { "refunds:request": "ask for a refund", "refunds:approve": "approve a refund", "refunds:support": "help with a stuck refund" },
+  "starts": ["refunds:request"],
   "unique": ["order_id"],
-  "owner": "support",
+  "owner": "refunds:support",
   "start": "request",
   "states": {
     "request": { "type": "wait", "title": "What should be refunded?", "card": "request", "takes": { "order_id": "input.order_id" }, "time_limit": "1d", "on_timeout": "stopped" },
@@ -36,14 +37,14 @@
     "stopped": { "type": "end", "title": "Nobody filled it in" }
   },
   "lines": [
-    { "from": "request", "to": "look_up", "who": "clerk", "action": "send" },
+    { "from": "request", "to": "look_up", "who": "refunds:request", "action": "send" },
     { "from": "look_up", "to": "sort_reason", "who": "system", "rule": "always" },
     { "from": "sort_reason", "to": "pay_small", "who": "system", "rule": "isSmallAndSimple", "limit_exception": true },
     { "from": "sort_reason", "to": "review", "who": "system", "rule": "always" },
-    { "from": "review", "to": "pay_small", "who": "manager", "action": "approve", "rule": "approvedByItself" },
-    { "from": "review", "to": "pay_out", "who": "manager", "action": "approve", "rule": "canBePaid" },
-    { "from": "review", "to": "rejected", "who": "manager", "action": "reject" },
-    { "from": "review", "to": "review", "who": "manager", "action": "correct" },
+    { "from": "review", "to": "pay_small", "who": "refunds:approve", "action": "approve", "rule": "approvedByItself" },
+    { "from": "review", "to": "pay_out", "who": "refunds:approve", "action": "approve", "rule": "canBePaid" },
+    { "from": "review", "to": "rejected", "who": "refunds:approve", "action": "reject" },
+    { "from": "review", "to": "review", "who": "refunds:approve", "action": "correct" },
     { "from": "pay_small", "to": "done", "who": "system", "rule": "wasPaid" },
     { "from": "pay_small", "to": "review", "who": "system", "rule": "always" },
     { "from": "pay_out", "to": "done", "who": "system", "rule": "always" }

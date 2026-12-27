@@ -24,7 +24,7 @@ export const tools = {
     // These leads are made up, so any model may read them. Real ones need another look at this.
     data: "anywhere",
     model: "ollama/gemma4:12b",
-    examplesOwner: "sales",
+    examplesOwner: "leads:handle",
     examples,
     // The first question also loads the model, which takes a while.
     time_limit: "2m",

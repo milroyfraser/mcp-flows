@@ -22,8 +22,8 @@ All of this has tests.
 - Cards with nothing to type in. The AI client proposes the values a choice needs, and the person confirms them on the card. See [How a card works](13-how-a-card-works.md#values-come-from-the-chat).
 - A web page for people with no AI client.
 - An example of a chat on a web page, with a model on your own computer: [examples/web-chat](../examples/web-chat/README.md). The engine's card is shown in the chat, and takes its values from it.
-- Sign-in, and one list of people and their roles, for both the AI client and the web page.
-- A person sees only the runs they have a part in: the ones that wait for one of their roles, the ones they started, and the ones they made a choice on. A flow's owner role sees the flow's other runs too.
+- Sign-in, and one list of people and their permissions, for both the AI client and the web page.
+- A person sees only the runs they have a part in: the ones that wait for one of their permissions, the ones they started, and the ones they made a choice on. Who holds a flow's owner permission sees the flow's other runs too.
 - Flows as their own part of MCP: the spec's own methods, such as `flows/list` and `flows/act`, beside the tools.
 - One open run for one thing: a flow names what a run is about, and a second ask finds the open run. See [Running and waiting](05-running-and-waiting.md#one-open-run-for-one-thing).
 - Handing over: a person lets a run go on without them at the steps its flow marks for that. Only in the sandbox for now. See [Asking a person](04-asking-a-person.md#handing-over).
