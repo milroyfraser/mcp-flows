@@ -35,11 +35,11 @@ The map uses permissions in three places:
 
 A prompt tool's `examplesOwner` is a permission too. See [Flows that improve](09-flows-that-improve.md).
 
-The server checks the permission on every press. A card only shows a person the buttons they may press. The person who started a run may also cancel it.
+The server checks the permission on every press. A view only shows a person the buttons they may press. The person who started a run may also cancel it.
 
 ## Saying what a permission is for
 
-People read cards, not names. So the map says each permission in plain words:
+People read views, not names. So the map says each permission in plain words:
 
 ```json
 "permissions": {
