@@ -138,7 +138,7 @@ Buttons stand in the order of `actions`. The words on them come from `labels`.
 
 **One button is filled in.** It is the one whose values were proposed. If there is none, it is the first one that can't be undone. If there is none, it is the first that asks for nothing, or the only way on. An action named `cancel` is never filled in.
 
-**A person only gets the buttons their role may press.** The others are not drawn.
+**A person only gets the buttons their permissions let them press.** The others are not drawn.
 
 **A button can be there and not work.** The server tries the rule on a button's line before it shows the card. If the rule says no, the button is drawn and can't be pressed. A note under the buttons says so. This only happens for a button that asks for nothing. A button that asks for something is judged when it is pressed.
 
