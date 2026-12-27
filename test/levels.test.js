@@ -32,7 +32,7 @@ function setUp({ level = "hand_over", flow = marked(), store = openStore({ envir
 }
 
 test("a step that goes on without a person names a choice with nothing to fill in", () => {
-  assert.throws(() => marked({ without_person: "approved" }), { problems: ["review: without_person must name an action of its card."] });
+  assert.throws(() => marked({ without_person: "approved" }), { problems: ["review: without_person must name an action of its view."] });
   assert.throws(() => marked({ without_person: "reject" }), { problems: ["review: without_person needs an action with nothing to fill in."] });
   const manifest = structuredClone(refund.manifest);
   manifest.states.look_up.without_person = "approve";
@@ -57,7 +57,7 @@ test("where the level is to ask, nobody can hand a run over", async () => {
   }
 });
 
-test("a person hands a run over with a press on the card, and its marked step goes on without them", async () => {
+test("a person hands a run over with a press on the view, and its marked step goes on without them", async () => {
   const { engine, start, namesFor, handOver } = setUp();
   const run = await start();
   // Only someone who could make the choice themselves can give it away.
@@ -68,14 +68,14 @@ test("a person hands a run over with a press on the card, and its marked step go
   await assert.rejects(handOver(run, clerk), { code: "not_allowed" });
   await assert.rejects(handOver(run, operator), { code: "not_allowed" });
   // A model's text is never enough.
-  for (const code of [null, "guess", engine.show(run.id, clerk).code]) await assert.rejects(handOver(run, manager, code), { code: "needs_card" });
-  await assert.rejects(engine.handOver({ run: run.id, step: run.step - 1, code: engine.show(run.id, manager).code, user: manager }), { code: "outdated_card" });
+  for (const code of [null, "guess", engine.show(run.id, clerk).code]) await assert.rejects(handOver(run, manager, code), { code: "needs_view" });
+  await assert.rejects(engine.handOver({ run: run.id, step: run.step - 1, code: engine.show(run.id, manager).code, user: manager }), { code: "outdated_view" });
   assert.deepEqual([engine.run(run.id).state, engine.run(run.id).handed_by], ["review", null]);
 
   const done = await handOver(run);
   assert.deepEqual([done.state, done.handed_by], ["done", "ben"]);
   const [gave, chose] = engine.history(run.id).filter(({ kind }) => kind === "action");
-  assert.deepEqual([gave.who, gave.name, gave.via, gave.input], ["ben", "hand_over", "card", { steps: [{ state: "review", action: "approve", when: "underLimit" }], permissions: ["refunds:approve"] }]);
+  assert.deepEqual([gave.who, gave.name, gave.via, gave.input], ["ben", "hand_over", "view", { steps: [{ state: "review", action: "approve", when: "underLimit" }], permissions: ["refunds:approve"] }]);
   assert.deepEqual([chose.who, chose.name, chose.via, chose.input], ["system", "approve", null, { handed_over_by: "ben" }]);
   assert.equal(engine.show(run.id, manager).view.handed_over, true);
 });
@@ -88,10 +88,10 @@ test("a rule still has the last word on a run that was handed over", async () =>
   assert.deepEqual([waiting.state, waiting.handed_by], ["review", "ben"]);
   assert.ok(!namesFor(waiting, manager).includes("hand_over"));
   // Bringing it under the limit lets the run pay out by itself, so on this run that choice is final
-  // too: it needs the card, and a model's text is refused.
+  // too: it needs the view, and a model's text is refused.
   const finals = () => Object.fromEntries(engine.show(run.id, manager).view.actions.map(({ name, final }) => [name, final]));
   assert.deepEqual(finals(), { approve: true, reject: false, change: true, later: true });
-  await assert.rejects(engine.act({ run: run.id, step: waiting.step, action: "change", data: { amount: eur(15000) }, user: manager }), { code: "needs_card" });
+  await assert.rejects(engine.act({ run: run.id, step: waiting.step, action: "change", data: { amount: eur(15000) }, user: manager }), { code: "needs_view" });
   assert.equal(engine.run(run.id).state, "review");
   const changed = await engine.act({ run: run.id, step: waiting.step, action: "change", data: { amount: eur(15000) }, code: engine.show(run.id, manager).code, user: manager });
   assert.equal(changed.state, "done");
@@ -147,10 +147,10 @@ test("the step's data says when nobody was there, until a person chooses there a
   const waiting = await handOver(big);
   await engine.act({ run: big.id, step: waiting.step, action: "approve", data: {}, code: engine.show(big.id, manager).code, user: manager });
   assert.equal(seen.at(-1), undefined);
-  // No card can have a field of that name, or an action named like the move when time runs out.
-  const card = (actions) => () => defineFlow(structuredClone(refund.manifest), { ...refund, rules, cards: { ...refund.cards, approval: { ...refund.cards.approval, actions: { ...refund.cards.approval.actions, ...actions } } } });
-  assert.throws(card({ reject: { without_person: "text" } }), (error) => error.message.includes('The card approval, reject: "without_person" is taken.'));
-  assert.throws(card({ on_timeout: {} }), (error) => error.message.includes('The card approval: "on_timeout" is taken.'));
+  // No view can have a field of that name, or an action named like the move when time runs out.
+  const view = (actions) => () => defineFlow(structuredClone(refund.manifest), { ...refund, rules, views: { ...refund.views, approval: { ...refund.views.approval, actions: { ...refund.views.approval.actions, ...actions } } } });
+  assert.throws(view({ reject: { without_person: "text" } }), (error) => error.message.includes('The view approval, reject: "without_person" is taken.'));
+  assert.throws(view({ on_timeout: {} }), (error) => error.message.includes('The view approval: "on_timeout" is taken.'));
 });
 
 test("a run that wasn't handed over doesn't go by the mark's rule", async () => {
@@ -173,7 +173,7 @@ test("what is final doesn't go by the mark's rule: it may say yes later", async 
   const run = await start(50000);
   const waiting = await handOver(run);
   assert.equal(engine.show(run.id, manager).view.actions.find(({ name }) => name === "change").final, true);
-  await assert.rejects(engine.act({ run: run.id, step: waiting.step, action: "change", data: { amount: eur(15000) }, user: manager }), { code: "needs_card" });
+  await assert.rejects(engine.act({ run: run.id, step: waiting.step, action: "change", data: { amount: eur(15000) }, user: manager }), { code: "needs_view" });
 });
 
 test("a mark with a rule is written as { action, when }, and the rule has to be there", () => {
@@ -198,7 +198,7 @@ test("on a run that wasn't handed over, a change is still not final", async () =
   assert.equal(changed.state, "review");
 });
 
-test("trying again on a handed-over run that is stuck at a marked step needs the card", async () => {
+test("trying again on a handed-over run that is stuck at a marked step needs the view", async () => {
   const world = { time: Date.now() };
   const store = openStore({ environment: "sandbox", now: () => world.time });
   const engine = createEngine({ store, flows: [marked()], environment: { name: "sandbox", connections, level: "hand_over" }, now: () => world.time });
@@ -209,7 +209,7 @@ test("trying again on a handed-over run that is stuck at a marked step needs the
   const stuck = engine.run(run.id);
   assert.deepEqual([stuck.state, stuck.stuck_at], ["needs_person", "review"]);
   assert.equal(engine.show(run.id, operator).view.actions.find(({ name }) => name === "try_again").final, true);
-  await assert.rejects(engine.tryAgain({ run: run.id, step: stuck.step, user: operator }), { code: "needs_card" });
+  await assert.rejects(engine.tryAgain({ run: run.id, step: stuck.step, user: operator }), { code: "needs_view" });
 });
 
 test("only the choices of the permissions that were given away are made", async () => {
@@ -240,10 +240,10 @@ test("a run that was handed over asks again where the level went back to ask", a
   // the level may go back, and then a press without a proof would be the last one before a pay-out.
   const view = careful.engine.show(run.id, manager).view;
   assert.deepEqual([view.handed_over, view.actions.find(({ name }) => name === "change").final], [false, true]);
-  await assert.rejects(careful.engine.act({ run: run.id, step: changed.step, action: "change", data: { amount: eur(14000) }, user: manager }), { code: "needs_card" });
+  await assert.rejects(careful.engine.act({ run: run.id, step: changed.step, action: "change", data: { amount: eur(14000) }, user: manager }), { code: "needs_view" });
 });
 
-test("handing over can't be passed on as text, and both doors of MCP take it from the card", async () => {
+test("handing over can't be passed on as text, and both doors of MCP take it from the view", async () => {
   const { engine, start } = setUp();
   const mcp = createMcp({ engine, page: "", userOf: () => manager });
   const ask = async (method, params) => {
@@ -255,14 +255,14 @@ test("handing over can't be passed on as text, and both doors of MCP take it fro
   };
   const run = await start();
   const answered = await ask("tools/call", { name: "flows_answer", arguments: { run: run.id, step: run.step, action: "hand_over" } });
-  assert.equal(answered.structuredContent.refused, "needs_card");
+  assert.equal(answered.structuredContent.refused, "needs_view");
   const step = await ask("flows/step", { run: run.id });
   assert.equal(step.step.handedOver, false);
-  assert.equal((await ask("flows/act", { run: run.id, step: run.step, action: "hand_over" })).error.data.reason, "needs_card");
+  assert.equal((await ask("flows/act", { run: run.id, step: run.step, action: "hand_over" })).error.data.reason, "needs_view");
   const done = await ask("flows/act", { run: run.id, step: run.step, action: "hand_over", proof: step._meta[FLOWS].proof });
   assert.deepEqual([done.step.state, done.step.handedOver], ["done", true]);
 
-  // The card's own press, as the web page and the card send it.
+  // The view's own press, as the web page and the view send it.
   const second = await start();
   assert.equal((await press(engine, { run: second.id, step: second.step, action: "hand_over", code: engine.show(second.id, manager).code, user: manager })).state, "done");
 });
