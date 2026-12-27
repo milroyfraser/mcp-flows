@@ -11,7 +11,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { createCandidates } from "./candidates.js";
 import { newestOf } from "./manifest.js";
-import { duration, handedSteps, isFinal, markOf } from "./map.js";
+import { duration, firstChoices, handedSteps, isFinal, isPersons, markOf } from "./map.js";
 import { askModel } from "./model.js";
 import { Refusal } from "./refusal.js";
 import { cleaned, valueProblems } from "./shape.js";
@@ -109,7 +109,7 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
   // last choice they made at a step that was theirs. Null when they made none. A cancel is no
   // such choice: whoever started a run may cancel it without seeing its steps.
   function seenTo(run, user, { manifest }) {
-    const theirs = (state) => state === "needs_person" ? can(user, manifest.owner) : manifest.lines.some((line) => line.from === state && line.action !== undefined && can(user, line.who));
+    const theirs = (state) => state === "needs_person" ? can(user, manifest.owner) : manifest.lines.some((line) => line.from === state && isPersons(line) && can(user, line.permission));
     return store.actionsBy(run.id, user.id).findLast(({ from_state }) => theirs(from_state))?.id ?? null;
   }
   // What an open run holds: what a person gave, and what is proposed at its step. It holds both
@@ -176,6 +176,14 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
     const visits = fresh ? {} : { ...run.visits };
     const state = states[to];
     visits[to] = (visits[to] ?? 0) + 1;
+    // A handover lets each marked step pass once. Back at one, it is over, unless the person
+    // who handed over brought the run there with their own choice on a view: they saw what
+    // they chose. "Try again" is no such choice. It shows a problem, and none of the step.
+    // A run that was just made has no handover yet.
+    if (run.handed_by != null && fields.handed_by === undefined && (who !== run.handed_by || name === "try_again") && usedUp(run, to)) {
+      fields = { ...fields, handed_by: null, handed_permissions: null, handed_note: null };
+      input = { ...input, handover_ended: "came_back" };
+    }
     if (state && visits[to] > mostVisits) return stop(run, { at: to, again: "enter", problem: `The run entered ${to} more than ${mostVisits} times.`, fields, input });
     // "Nobody was there" is about the last choice at a step. Back at that step, it is over.
     const data = fields.data ?? run.data;
@@ -202,7 +210,12 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
 
   // Hands a run to a person. `again` says what trying again means: enter the state once more,
   // or only look for a way on. See againAfter.
+  // A run that needs a person no longer goes on without one, so a handover ends here.
   function stop(run, { at = run.state, again, problem, who = "system", name = null, fields = {}, input = null }) {
+    if (run.handed_by != null) {
+      fields = { ...fields, handed_by: null, handed_permissions: null, handed_note: null };
+      input = { ...input, handover_ended: "needs_person" };
+    }
     store.change(run.id, run.step, { state: "needs_person", step: run.step + 1, draft: null, working: 0, wait_until: null, stuck_at: at, stuck_again: again, problem, ...fields });
     store.note(run.id, { kind: "problem", who, from_state: run.state, to_state: "needs_person", name, problem, input });
   }
@@ -234,13 +247,14 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
       input = { forgot: line.forgets };
       // A handover covers what its person saw. When that is forgotten, the handover is over too.
       if (endsHandover(run, line.forgets)) {
-        fields = { ...fields, handed_by: null, handed_permissions: null };
-        input.handover_ended = true;
+        fields = { ...fields, handed_by: null, handed_permissions: null, handed_note: null };
+        // The history says why a handover ended: "forgot", "came_back" or "needs_person".
+        input.handover_ended = "forgot";
       }
     }
     enter(run, line.to, { who, name: line.action ?? line.rule, fields, input });
   }
-  const systemLines = (run) => definitionOf(run).manifest.lines.filter(({ from, who }) => from === run.state && who === "system");
+  const systemLines = (run) => definitionOf(run).manifest.lines.filter((line) => line.from === run.state && !isPersons(line));
 
   // Does the work of each work state, until the run waits, ends or needs a person.
   async function work(id) {
@@ -299,22 +313,38 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
   function endsHandover(run, forgets) {
     if (run.handed_by === null) return false;
     const history = store.history(run.id);
-    const given = history.findLast(({ kind, name, who }) => kind === "action" && name === "hand_over" && who === run.handed_by);
-    if (given === undefined) return false;
+    // The line where it was handed over is kept on the run. A run from before that has none,
+    // and its handover ends at the first line that forgets a marked step.
+    const given = history.find(({ id }) => id === run.handed_note);
     const steps = marked(definitionOf(run)).map(({ state }) => state);
+    if (given === undefined) return forgets.some((step) => steps.includes(step));
     return forgets.includes(given.from_state) || forgets.some((step) => steps.includes(step) && history.some(({ id, kind, to_state }) => id > given.id && kind === "move" && to_state === step));
   }
-  // A person hands over what they see: the run waits for them. Before a run has come to a
-  // marked step there is nothing to see yet, and a person may let its first round go on
-  // without them. After that, someone the run doesn't wait for can't hand it over: they would
-  // give away a choice on something they were never shown.
+  // The one rule of a handover: it lets a marked step pass without the person only for a
+  // request the person could see when they gave it, or changed themselves after, or for the
+  // first round when none was there yet. So each marked step passes once: in the visit the handover was given in, or
+  // else the first time the run comes to it after. This says whether a run that now enters a
+  // marked step has had that one time. A flow can lead back to a step in many ways, with or
+  // without `forgets`, and this holds for all of them.
+  function usedUp(run, to) {
+    if (!marked(definitionOf(run)).some(({ state }) => state === to)) return false;
+    const history = store.history(run.id);
+    const given = history.find(({ id }) => id === run.handed_note);
+    return given === undefined || given.from_state === to || history.some(({ id, kind, to_state }) => id > given.id && kind === "move" && to_state === to);
+  }
+  // Who may hand a run over, and when. Before a run has come to a marked step there is no
+  // request to see yet, and someone with a part in the run may let its first round go on
+  // without them. Once it has come to one, a person hands over what they see: the run is at
+  // a marked step and waits for them. At any other step they would give away a choice on
+  // something that is still to come.
   function mayHandOver(run, user) {
     if (level !== "hand_over" || run.ended_at !== null || run.working || run.handed_by !== null || run.state === "needs_person") return false;
     const definition = definitionOf(run);
     const steps = marked(definition);
-    const reached = () => steps.some(({ state }) => state === run.state) || store.history(run.id).some(({ kind, to_state }) => kind === "move" && steps.some(({ state }) => state === to_state));
-    if (partOf(run, user) !== "for_you" && reached()) return false;
-    return steps.length > 0 && steps.every(({ state, action }) => definition.manifest.lines.some((line) => line.from === state && line.action === action && can(user, line.who)));
+    const here = steps.some(({ state }) => state === run.state);
+    const reached = () => here || store.history(run.id).some(({ kind, to_state }) => kind === "move" && steps.some(({ state }) => state === to_state));
+    if (reached() && !(here && partOf(run, user) === "for_you")) return false;
+    return steps.length > 0 && steps.every(({ state, action }) => definition.manifest.lines.some((line) => line.from === state && line.action === action && can(user, line.permission)));
   }
 
   // Makes the marked choice at a step of a run that was handed over. Says whether the run moved.
@@ -326,7 +356,7 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
     const { action, when } = mark;
     // Only the lines of the permissions that were given away, so nothing more happens than the person
     // who handed over could have done themselves.
-    const lines = definition.manifest.lines.filter((line) => line.from === run.state && line.action === action && handed.includes(line.who));
+    const lines = definition.manifest.lines.filter((line) => line.from === run.state && line.action === action && handed.includes(line.permission));
     // The step's data says that nobody was there, so a rule after it can be more careful.
     const changed = { ...run.data, [run.state]: { ...run.data[run.state], action, without_person: true } };
     let allowed = false;
@@ -384,7 +414,7 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
     const { manifest } = definitionOf(run);
     if (run.state === "needs_person") return [manifest.owner];
     if (manifest.states[run.state]?.type !== "wait") return [];
-    return [...new Set(manifest.lines.filter((line) => line.from === run.state && line.action !== undefined).map(({ who }) => who))];
+    return [...new Set(manifest.lines.filter((line) => line.from === run.state && isPersons(line)).map(({ permission }) => permission))];
   }
 
   // A press on a run by someone with no part in it is refused before anything else is looked at,
@@ -415,19 +445,83 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
     return owns ? "watching" : null;
   }
 
+  // What an AI client heard from the person, for one action of the step the run is at. A view
+  // has no boxes to type in: the values come this way, the view shows them, and only a
+  // person's press sends them. So this moves nothing, and anyone who may make the choice may
+  // propose its values, the model included.
+  function propose({ run: id, step, action, data = {}, user }) {
+    const run = find(id);
+    mayTouch(run, user);
+    const { manifest, views } = definitionOf(run);
+    const state = manifest.states[run.state];
+    if (run.step !== step || state?.type !== "wait" || !state.view) throw new Refusal(409, "outdated_view", "This view is from an earlier step. Open the run again.");
+    if (run.wait_until <= now()) throw new Refusal(409, "too_late", "The time for this view has passed.");
+    const shape = Object.hasOwn(views[state.view].actions, action) ? views[state.view].actions[action] : null;
+    if (!shape) throw new Refusal(422, "no_action", "This view has no such action.");
+    if (!manifest.lines.some((line) => line.from === run.state && line.action === action && can(user, line.permission))) throw new Refusal(403, "not_allowed", "You can't do this here.");
+    if (!Object.keys(shape).length) throw new Refusal(422, "nothing_to_propose", "This choice asks for nothing. The person makes it on the view.");
+    // A value that isn't given stays as the view shows it, so "make it 60" changes one thing.
+    // What the view shows is the last proposal for this choice, and under that the step's facts.
+    const before = run.draft?.step === run.step && run.draft.action === action ? run.draft.data : {};
+    const shown = { ...taken(run.data, state.takes), ...before };
+    const given = data !== null && typeof data === "object" && !Array.isArray(data) ? cleaned(data) : {};
+    if (!Object.keys(given).length) throw new Refusal(422, "bad_data", "Give at least one value.");
+    // A shown fact is only taken over where it fits the field of that name.
+    const fits = (name) => fitsField(shape, shown, name);
+    const whole = { ...Object.fromEntries(Object.keys(shape).filter(fits).map((name) => [name, shown[name]])), ...given };
+    // A part is kept too: "order 1004" now, the amount in the next message. So each value must
+    // fit its field, and the choice can only be made once nothing is missing. See `show`.
+    const unknown = Object.keys(whole).filter((name) => !Object.hasOwn(shape, name));
+    if (unknown.length) throw new Refusal(422, "bad_data", unknown.map((name) => `"${name}" isn't expected here.`).join(" "));
+    checkShape(Object.fromEntries(Object.keys(whole).map((name) => [name, shape[name]])), whole);
+    // What the run would be about is checked now, and read from the proposal while it stands.
+    onlyOne(run, manifest, whole, user);
+    // The history keeps what was chosen, not what was proposed: the press writes the values.
+    store.change(id, run.step, { draft: { step: run.step, action, data: whole } });
+  }
+
   return {
-    async start({ flow, version, input, user }) {
+    // `offer` is { action, data }: what the person already said for one choice of the first
+    // step, when the flow starts at a step that waits for them. The run starts and keeps it as
+    // a proposal in one go, so one sentence from a person gives one view. It is checked as any
+    // proposal is, and chooses nothing. When it is refused, no run is started.
+    async start({ flow, version, input, propose: offer = null, user }) {
       const definition = known.get(`${flow}@${version}`);
       if (!definition) throw new Refusal(404, "no_flow", "There's no such flow.");
       const { manifest } = definition;
       if (!manifest.starts?.some((permission) => can(user, permission))) throw new Refusal(403, "not_allowed", "You can't start this flow.");
       const clean = cleaned(input);
       checkShape(manifest.input, clean);
+      if (offer !== null) {
+        if (typeof offer !== "object" || Array.isArray(offer) || typeof offer.action !== "string") throw new Refusal(422, "bad_data", "A proposal names one action, and gives its values.");
+        if (!firstChoices(definition, user.permissions)) throw new Refusal(422, "nothing_to_propose", "The first step of this flow takes no values from you. Start it without them.");
+      }
+      const values = offer !== null && offer.data !== null && typeof offer.data === "object" && !Array.isArray(offer.data) ? cleaned(offer.data) : {};
       // When the person already has an open run about the same thing, that run is the answer.
+      // What it is about may come with the input, or only with the proposed values.
       const about = aboutOf(manifest, clean);
-      const open = openAbout(manifest.flow, user.id, about);
-      if (open) return { ...open, already: true };
-      return work(store.together(() => add(definition, clean, { who: user.id, about })));
+      const open = openAbout(manifest.flow, user.id, about) ?? (offer ? openAbout(manifest.flow, user.id, aboutOf(manifest, { ...clean, ...values })) : null);
+      if (open) {
+        if (offer === null) return { ...open, already: true };
+        // A run that has left its first step is given back as it is: the values were for a
+        // step that is over. Otherwise they go onto the open run as any proposal would, and
+        // are refused as any proposal would be.
+        if (open.state !== definitionOf(open).manifest.start) return { ...open, already: true, proposed: false, why: "The run has moved past its first step, so the values weren't proposed. Open the run to see where it is." };
+        try {
+          propose({ run: open.id, step: open.step, action: offer.action, data: offer.data, user });
+        } catch (error) {
+          // The step's time is up, and the clock hasn't moved the run yet. The run is still there.
+          if (!(error instanceof Refusal) || error.code !== "too_late") throw error;
+          return { ...open, already: true, proposed: false, why: "The time for the run's first step has passed, so the values weren't proposed. Open the run to see where it is." };
+        }
+        return { ...find(open.id), already: true, proposed: true };
+      }
+      const id = store.together(() => {
+        const made = add(definition, clean, { who: user.id, about });
+        if (offer !== null) propose({ run: made, step: find(made).step, action: offer.action, data: offer.data, user });
+        return made;
+      });
+      return offer === null ? work(id) : { ...(await work(id)), proposed: true };
     },
 
     // An outside system says that something happened. `headers` have small letters, and `body` is
@@ -477,7 +571,7 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
       if (run.wait_until <= now()) throw new Refusal(409, "too_late", "The time for this view has passed.");
       const shape = Object.hasOwn(views[state.view].actions, action) ? views[state.view].actions[action] : null;
       if (!shape) throw new Refusal(422, "no_action", "This view has no such action.");
-      const lines = manifest.lines.filter((line) => line.from === run.state && line.action === action && can(user, line.who));
+      const lines = manifest.lines.filter((line) => line.from === run.state && line.action === action && can(user, line.permission));
       if (!lines.length) throw new Refusal(403, "not_allowed", "You can't do this here.");
       const clean = cleaned(data);
       checkShape(shape, clean);
@@ -508,40 +602,7 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
       return work(id);
     },
 
-    // What an AI client heard from the person, for one action of the step the run is at. A view
-    // has no boxes to type in: the values come this way, the view shows them, and only a
-    // person's press sends them. So this moves nothing, and anyone who may make the choice may
-    // propose its values, the model included.
-    propose({ run: id, step, action, data = {}, user }) {
-      const run = find(id);
-      mayTouch(run, user);
-      const { manifest, views } = definitionOf(run);
-      const state = manifest.states[run.state];
-      if (run.step !== step || state?.type !== "wait" || !state.view) throw new Refusal(409, "outdated_view", "This view is from an earlier step. Open the run again.");
-      if (run.wait_until <= now()) throw new Refusal(409, "too_late", "The time for this view has passed.");
-      const shape = Object.hasOwn(views[state.view].actions, action) ? views[state.view].actions[action] : null;
-      if (!shape) throw new Refusal(422, "no_action", "This view has no such action.");
-      if (!manifest.lines.some((line) => line.from === run.state && line.action === action && can(user, line.who))) throw new Refusal(403, "not_allowed", "You can't do this here.");
-      if (!Object.keys(shape).length) throw new Refusal(422, "nothing_to_propose", "This choice asks for nothing. The person makes it on the view.");
-      // A value that isn't given stays as the view shows it, so "make it 60" changes one thing.
-      // What the view shows is the last proposal for this choice, and under that the step's facts.
-      const before = run.draft?.step === run.step && run.draft.action === action ? run.draft.data : {};
-      const shown = { ...taken(run.data, state.takes), ...before };
-      const given = data !== null && typeof data === "object" && !Array.isArray(data) ? cleaned(data) : {};
-      if (!Object.keys(given).length) throw new Refusal(422, "bad_data", "Give at least one value.");
-      // A shown fact is only taken over where it fits the field of that name.
-      const fits = (name) => fitsField(shape, shown, name);
-      const whole = { ...Object.fromEntries(Object.keys(shape).filter(fits).map((name) => [name, shown[name]])), ...given };
-      // A part is kept too: "order 1004" now, the amount in the next message. So each value must
-      // fit its field, and the choice can only be made once nothing is missing. See `show`.
-      const unknown = Object.keys(whole).filter((name) => !Object.hasOwn(shape, name));
-      if (unknown.length) throw new Refusal(422, "bad_data", unknown.map((name) => `"${name}" isn't expected here.`).join(" "));
-      checkShape(Object.fromEntries(Object.keys(whole).map((name) => [name, shape[name]])), whole);
-      // What the run would be about is checked now, and read from the proposal while it stands.
-      onlyOne(run, manifest, whole, user);
-      // The history keeps what was chosen, not what was proposed: the press writes the values.
-      store.change(id, run.step, { draft: { step: run.step, action, data: whole } });
-    },
+    propose,
 
     // The owner sends a stuck run on its way again.
     async tryAgain({ run: id, step, code, user }) {
@@ -572,10 +633,10 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
       const steps = marked(definition);
       // The permissions this person holds on the marked choices, as they are now. Their others have
       // nothing to do with this run, and what they may do later doesn't change the handover.
-      const permissions = [...new Set(steps.flatMap(({ state, action }) => definition.manifest.lines.filter((line) => line.from === state && line.action === action && can(user, line.who)).map(({ who }) => who)))];
+      const permissions = [...new Set(steps.flatMap(({ state, action }) => definition.manifest.lines.filter((line) => line.from === state && line.action === action && can(user, line.permission)).map(({ permission }) => permission)))];
       store.together(() => {
-        store.change(id, run.step, { step: run.step + 1, draft: null, handed_by: user.id, handed_permissions: permissions });
-        store.note(id, { kind: "action", who: user.id, from_state: run.state, name: "hand_over", input: { steps, permissions }, via });
+        const note = store.note(id, { kind: "action", who: user.id, from_state: run.state, name: "hand_over", input: { steps, permissions }, via });
+        store.change(id, run.step, { step: run.step + 1, draft: null, handed_by: user.id, handed_permissions: permissions, handed_note: note });
       });
       return work(id);
     },
@@ -647,6 +708,8 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
     // Refuses someone with no part in a run. See `mayTouch`.
     mayTouch: (id, user) => mayTouch(find(id), user),
 
+    // Whether a person may hand a run over here at all. Where not, `hand_over` is no special name.
+    handsOver: level === "hand_over",
     // Whether the view a run waits at has this action itself.
     hasAction(id, action) {
       const run = find(id);
@@ -683,7 +746,7 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
       if (run.state === "needs_person" && mayHelp(run, user)) actions.push({ name: "try_again", label: "Try again", fields: [], final: isFinal(definition, [run.stuck_at], givenOf(run)), blocked: false });
       if (state?.type === "wait" && defined && run.wait_until > now()) {
         for (const [name, shape] of Object.entries(defined.actions)) {
-          const lines = manifest.lines.filter((line) => line.from === run.state && line.action === name && can(user, line.who));
+          const lines = manifest.lines.filter((line) => line.from === run.state && line.action === name && can(user, line.permission));
           if (!lines.length) continue;
           // Only a button that sends nothing can be judged before it's pressed.
           const after = { ...run.data, [run.state]: { ...run.data[run.state], action: name } };
@@ -729,7 +792,9 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
           // What the run is about, for the people who gave it or saw it: the person who started
           // the run, the person it waits for, and anyone who made a choice at a step of theirs.
           about: run.started_by === user.id || detailed ? aboutFor(run, definition) : seen !== null ? aboutFor(run, definition, seen) : [],
-          handed_over: handedOf(run) !== null,
+          // Handing over is an experiment. A run that isn't handed over says nothing of it,
+          // so no door does either.
+          ...(handedOf(run) !== null ? { handed_over: true } : {}),
           // A fact with no value yet is listed without one, so a view can tell what could be filled in.
           fields: defined && full ? fields(defined.shows).map((field) => (data[field.name] === undefined ? field : { ...field, value: data[field.name] })) : [],
           problem: full ? run.problem : null,
@@ -755,7 +820,7 @@ export async function press(engine, { run, step, action, data, code, user }) {
   engine.mayTouch(run, user);
   if (engine.run(run).state === "needs_person" && action === "try_again") return engine.tryAgain({ run, step, code, user });
   if (action === "cancel" && !engine.hasAction(run, "cancel")) return engine.cancel({ run, step, user });
-  if (action === "hand_over" && !engine.hasAction(run, "hand_over")) return engine.handOver({ run, step, code, user });
+  if (action === "hand_over" && engine.handsOver && !engine.hasAction(run, "hand_over")) return engine.handOver({ run, step, code, user });
   return engine.act({ run, step, action, data, code, user });
 }
 
