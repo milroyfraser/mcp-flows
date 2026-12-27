@@ -4,7 +4,7 @@ Flows an AI follows, step by step. A step can stop for a person where the flow s
 
 **It isn't ready to use yet.** The engine works and is tested. An AI client can reach it over MCP, and a person can use it in a browser. Most of it only runs in the sandbox so far, with made-up connections. One example can run live: publishing a post to a blog. [PROGRESS.md](PROGRESS.md) says what works and what's next.
 
-![An AI client follows a flow over MCP, and a person decides at a card](docs/images/mcp-flows.svg)
+![An AI client follows a flow over MCP, and a person decides at a view](docs/images/mcp-flows.svg)
 
 [The guide](guide/README.md) explains flows in thirteen short pages. [The spec](spec/README.md) is a first draft that proposes flows as an extension of MCP.
 
@@ -12,7 +12,7 @@ Flows an AI follows, step by step. A step can stop for a person where the flow s
 
 - A flow is a fixed map of states, and lines between them. It doesn't change while it runs.
 - Code does the exact work: sums, permissions, payments. A prompt may only read and sort, and answers with a value of a fixed shape.
-- When a person must decide, the run waits at a card. No AI is awake while it waits.
+- When a person must decide, the run waits at a view. No AI is awake while it waits.
 - Nothing that can't be undone happens without a person right before it, or a limit the file declares.
 - A tool that fails is never repeated by itself. The run goes to a person.
 
@@ -34,7 +34,7 @@ npm ci
 npm start
 ```
 
-It prints two addresses: an MCP address for an AI client, and a web page for your browser. The web page lists the runs, and shows each one's card and history. A card has nothing to type in: the values a step needs come from the chat in your AI client, and you confirm them on the card. So start the flows from an AI client. The web page has no chat yet. [examples/web-chat](examples/web-chat/README.md) is a web page that has one, with a model on your own computer.
+It prints two addresses: an MCP address for an AI client, and a web page for your browser. The web page lists the runs, and shows each one's view and history. A view has nothing to type in: the values a step needs come from the chat in your AI client, and you confirm them on the view. So start the flows from an AI client. The web page has no chat yet. [examples/web-chat](examples/web-chat/README.md) is a web page that has one, with a model on your own computer.
 
 The first start also makes a user called `operator`, with every permission, and prints its sign-in key once. You sign in with that key at both addresses: on the web page, and in the browser page your AI client opens when you add the MCP address to it. **Keep the key to yourself:** whoever has it can do what you can. See [Who may sign in](#who-may-sign-in) for more people, or for a new key.
 
@@ -46,7 +46,7 @@ There are five example flows, all with made-up services that only write to files
 - `flows/refund-request` pays back a fake order, such as 1004. A model reads the reason, so it needs [Ollama](https://ollama.com) with the model `gemma4:12b`. Without it, the run waits for a person.
 - `flows/new-lead` sorts a new lead with the same model. An event starts it: `npm run fake-lead`.
 
-To try the failed payment, start with short waits, so three days become ten seconds. It makes the time for cards just as short.
+To try the failed payment, start with short waits, so three days become ten seconds. It makes the time for views just as short.
 
 ```bash
 FLOWS_LONGEST_WAIT=10s npm start
@@ -64,7 +64,7 @@ The reminder is in `data/sandbox/fake-mail.jsonl`. Within a minute the account i
 npm run fake-payment -- paid <payment>
 ```
 
-To see a card in your browser without an AI client, run this and open http://localhost:8164, or add `?example=sign-up` or `?example=refund-request`. It uses a pretend model.
+To see a view in your browser without an AI client, run this and open http://localhost:8164, or add `?example=sign-up` or `?example=refund-request`. It uses a pretend model.
 
 ```bash
 npm run preview

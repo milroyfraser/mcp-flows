@@ -1,6 +1,6 @@
 # Your first flow in five minutes
 
-You'll make a small flow: someone asks for a day off, code checks the day, and a manager decides on a card. You need Node 24 or newer.
+You'll make a small flow: someone asks for a day off, code checks the day, and a manager decides on a view. You need Node 24 or newer.
 
 ## 1. Get the code
 
@@ -14,7 +14,7 @@ cd mcp-flows && npm ci
 
 ## 2. Draw the map
 
-Make a folder `flows/day-off`, with this in `flow.json`. It holds the states, the lines between them, and the permission each move needs. `permissions` says each one in plain words, for the people who read a card. There's no code in it.
+Make a folder `flows/day-off`, with this in `flow.json`. It holds the states, the lines between them, and the permission each move needs. `permissions` says each one in plain words, for the people who read a view. There's no code in it.
 
 ```json flow.json
 {
@@ -33,7 +33,7 @@ Make a folder `flows/day-off`, with this in `flow.json`. It holds the states, th
     "review": {
       "type": "wait",
       "title": "Can they have this day off?",
-      "card": "request",
+      "view": "request",
       "takes": { "name": "input.name", "day": "input.day", "weekday": "check_day.weekday", "reason": "input.reason" },
       "time_limit": "3d"
     },
@@ -51,7 +51,7 @@ Make a folder `flows/day-off`, with this in `flow.json`. It holds the states, th
 
 ## 3. Write the code it names
 
-This goes in `index.js`, next to it: one tool, one rule and one card.
+This goes in `index.js`, next to it: one tool, one rule and one view.
 
 ```js index.js
 export const tools = {
@@ -72,7 +72,7 @@ export const rules = {
   isWeekend: ({ check_day }) => check_day.weekend,
 };
 
-export const cards = {
+export const views = {
   request: {
     shows: { name: "string", day: "date", weekday: "string", reason: "text?" },
     actions: { approve: {}, refuse: { why: "text" } },
