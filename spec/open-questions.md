@@ -52,7 +52,7 @@ Read on 25 December 2026, from the Tasks spec, its SEP, and the official TypeScr
 | --- | --- | --- |
 | What starts a task | Only a `tools/call`. The server answers it with a task in place of a result. A server can't make a task by itself | A step that begins without a call has nothing to hang a task on. Most waiting steps begin that way: after another person's press, a time limit or an event |
 | Finding a task | There is no `tasks/list`, on purpose, so that one caller's tasks don't leak to another | The list of runs that wait for a person (Q7) can't come from tasks. A manager can't find a task that a clerk's call made |
-| Who may answer | The server must check each request. Tying a task to a person is left to each server. Whether someone else may answer is not said | Roles would be the server's own addition, as they are today |
+| Who may answer | The server must check each request. Tying a task to a person is left to each server. Whether someone else may answer is not said | Permissions would be the server's own addition, as they are today |
 | What a waiting task may ask | The requests MCP already has, such as an elicitation form. "A task is not a higher-trust channel" | No named actions, and nothing that ties an answer to a real press. The rule of Q5 would not hold |
 | How long it may wait | The server sets `ttlMs`. `null` means no limit. No maximum is asked for. A server need not keep a task for ever | Days are allowed. Nothing in the spec promises them |
 | How settled it is | Beta, on its way into the core. Breaking changes "should be rare" | Stable enough to point at, not to depend on for the core of a run |
@@ -76,7 +76,9 @@ Facts: a Server Card says where a server is, and leaves out tools and capabiliti
 
 **Decided on 25 December 2026:** A, and more firmly than the recommendation was. Flows are found the same way tools are: a client connects and asks for the list (`flows/list`). The server gives each person the flows that their sign-in and its scopes allow, as it does for tools. This proposal adds no new way to find a flow, and no separate document is planned. If MCP later gives tools a way to be seen before connecting, flows follow it.
 
-Built as far as it can be without the methods of Q3: each flow is still a tool, and a person's list of tools holds only the flows they may start. Scopes are not built; roles decide.
+Built as far as it can be without the methods of Q3: each flow is still a tool, and a person's list of tools holds only the flows they may start.
+
+**Decided on 27 December 2026:** flows name permissions, shaped like OAuth scopes, not roles. A token's scopes are the permissions its person holds. Asking for a token with fewer scopes is not built.
 
 ## Q5. How much of the approval rule belongs here
 
@@ -115,7 +117,7 @@ It is one list of runs, with each run marked with its group, and a filter so tha
 
 Two points settled with it:
 
-- A run a person can only watch shows that it waits, and for which role. It shows nothing from the step itself, such as an amount.
+- A run a person can only watch shows that it waits, and for which permission. It shows nothing from the step itself, such as an amount.
 - How long a finished run stays on the list is for each server to decide.
 
 Two things came up while building it:
@@ -167,10 +169,10 @@ Two rules whichever option is chosen:
 
 - **The author's mark** is `without_person` on a step that waits. It names the one choice made when nobody is there. A step without the mark always asks, so "always ask" is what a step is until the author says otherwise.
 - **Two levels**, set for each environment: `ask`, the default, and `hand_over`. Only the sandbox may have `hand_over` for now.
-- **Handing over** is an action outside the map, like `cancel`. It is for one run, it is final, and it needs the proof. Only a person who holds the role of every marked choice can do it. The run's history keeps who, when, which steps and for which roles.
+- **Handing over** is an action outside the map, like `cancel`. It is for one run, it is final, and it needs the proof. Only a person who holds the permission of every marked choice can do it. The run's history keeps who, when, which steps and for which permissions.
 - **A rule on the choice still has the last word.** When it says no, the step asks a person.
 - **The mark may carry a rule of its own** (`when`), added on 26 December 2026. It is asked only when nobody is there, so a run can do less by itself than a person may do: approve by itself under a limit, while a person may still approve more by hand. Without it, the only limit was the rule on the line, which binds the person too. The step's data also says when a choice was made with nobody there, so the flow can send such a choice to a tool that looks at its limit again right before it acts. A marked choice that can lead to something that can't be undone must have such a rule, and whoever publishes the flow accepts it, next to the limits for lines the system takes.
-- **Only the giver's own choices are made.** The run keeps the roles the person held, and follows only the lines of those roles. Their roles are not looked up again later.
+- **Only the giver's own choices are made.** The run keeps the permissions the person held, and follows only the lines of those permissions. They are not looked up again later.
 - **More is final on such a run.** A choice that leads back to a marked step needs the proof too, because nobody stands between it and what follows.
 - **The walks** must hand a run over and let every marked step go on once.
 

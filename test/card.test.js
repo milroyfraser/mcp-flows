@@ -9,7 +9,7 @@ import { createEngine, createMcp, loadFlow, openStore } from "../src/index.js";
 import { CODE } from "../src/mcp.js";
 
 const refund = await loadFlow(`${import.meta.dirname}/fixtures/refund`);
-const user = { id: "ana", roles: ["clerk", "manager", "operator"] };
+const user = { id: "ana", permissions: ["refunds:request", "refunds:approve", "refunds:support"] };
 const script = /<script>\n([\s\S]*)<\/script>/.exec(readCard())[1];
 // How long the card wants a button held, in milliseconds.
 const HOLD = Number(/const HOLD = (\d+);/.exec(script)[1]);
@@ -351,6 +351,17 @@ test("a part of what a choice needs is shown, and the button waits for the rest"
   assert.deepEqual(card.asks(), [`"Ask for this refund" still needs: Amount, Why. Tell the assistant.`]);
   press(card, "Ask for this refund");
   assert.deepEqual(sent, []);
+});
+
+test("someone the run doesn't wait for reads who it waits for, in plain words", async () => {
+  const view = { run: "r-1", step: 1, flow: "Refund", state: "review", title: "Approve the refund", status: "waiting", group: "started", waits_for: ["refunds:approve", "refunds:reject"], waits_for_words: ["approve a refund", "say no to a refund"], fields: [], problem: null, actions: [], draft: null };
+  const result = { content: [], structuredContent: { view } };
+  const card = await open(result, ({ name }) => (name === "flows_open" ? Promise.resolve(result) : undefined));
+  assert.match(card.text(), /Waiting for someone who may approve a refund or say no to a refund\./);
+  assert.doesNotMatch(card.text(), /refunds:approve/);
+  // The person it waits for isn't told that.
+  const theirs = { content: [], structuredContent: { view: { ...view, group: "for_you" } } };
+  assert.doesNotMatch((await open(theirs, ({ name }) => (name === "flows_open" ? Promise.resolve(theirs) : undefined))).text(), /Waiting for/);
 });
 
 test("a button that is switched off says why", async () => {
