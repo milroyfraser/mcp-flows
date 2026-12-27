@@ -251,7 +251,9 @@ A server MUST NOT put rules, tool names, `takes`, prompts or connection names in
 - A server tool has a time limit: 60 seconds in the engine, or the tool's own.
 - The server MUST NOT repeat a server tool by itself. When one fails, gives something unexpected, or the server stops while one runs, the run goes to `needs_person`. Only a person can find out whether the work was done.
 - A run that enters the same state too often goes to `needs_person`. The engine's limit is 20 times.
-- Every start, move, tool call and action is kept in the run's history, with who did it. For an action it also keeps whether it came with a proof (`view`) or without one (`text`).
+- The server MUST keep a history of each run: every start, move, tool call and action, with who did it. For an action it also keeps whether it came with a proof (`view`) or without one (`text`).
+- Nobody reads data in the history that they were never shown. The rules for a step's data below hold for the history too.
+- How a history is shown is the server's own business. This extension has no method that fetches one.
 
 `flows/runs/list` gives the person's runs: first the ones that wait for them, then the rest, newest first. It takes an optional `group`, and gives `runs` and `more`, the number of older runs it left out. The engine gives 50 at most.
 
@@ -308,32 +310,26 @@ The engine has both, and has them as tools too (see [The tool form](#the-tool-fo
 - `draft` is `null`, or the values proposed for one of the step's actions: `{ "action": "change", "fields": [ … ], "missing": [ { "name": "amount", "label": "Amount" } ] }`. `fields` are in the same form as the step's own. `missing` names the fields the action still needs, and is empty when it can be taken. See [Values come from the conversation](#values-come-from-the-conversation).
 - `status` is `working`, `waiting`, `needs_person` or `ended`.
 - A step is made for one person. `actions` holds only what that person may do now, by their permissions. Another person may see other actions for the same run.
-- `final` is worked out by the server from the map. An action is final when one of its lines leads to a state from which a tool that can't be undone can be reached by the server's own lines and timeouts alone. On a run that was handed over, the steps that go on without a person count as such lines too, so more actions are final there. That stays so when the server's level goes back to asking.
+- `final` is worked out by the server from the map. An action is final when one of its lines leads to a state from which a tool that can't be undone can be reached by the server's own lines and timeouts alone.
 - `blocked` means the action exists but its rule says no right now.
 - `needs` names the action's fields that nobody has given yet. A field the step already shows a value for is not one of them: a proposal takes that value over. A client lists only these as missing.
 - `has` names the action's fields that the step shows a fitting value for. A field in neither list may be left out and has no value yet. A client MUST NOT say of such a field that it has a value.
 - `title` is the step's title for the person the run waits for. For anyone else, while the run waits for someone, it is the flow's title: a step's title is a question to the person who can answer it. The server does this, so every client gets the same.
-- Three actions exist outside the map. `cancel` is there for the person who started the run and for the owner, while the run is open. `try_again` is there for the owner when the run is in `needs_person`. `hand_over` lets the run go on without a person at the steps its map marks for that (Q9). It is always final, and it is there only where the server's level allows it, for a person who holds the permission of every marked choice. A view's own action of the same name comes first.
-- `handedOver` says whether the run was handed over, and the server's level still lets it go on by itself.
-- A marked step may carry a rule of its own. The run makes the marked choice only when that rule and the rule on the choice's line both say yes. A person's own choice does not go by the mark's rule. What is final does not go by it either, because it may say yes later. The step's data records that the choice was made with nobody there, so what follows can check more.
-- **What a handover covers.** A handover lets a marked state pass without the person only for a request the person could see when they gave it, or changed themselves after, or for the first round when no request was there yet. The server keeps this with three rules:
-  - *When it may be given.* Before the run has come to a marked state, by anyone with a part in the run who holds the permissions. After that, only while the run is at a marked state and waits for that person. The server refuses any other `hand_over`, and does not offer it.
-  - *It lets each marked state pass once.* That is the visit it was given in, or else the first time the run comes to that state after. When the run comes back to a marked state, the handover is over, whichever way led there. The one exception is the person's own press that leads straight to the state: they saw what they chose, and that press is final.
-  - *It ends where the request is forgotten.* A line that `forgets` the state it was given at, or a marked state the run has been at since, ends it at once.
-  - The history says where a handover ended, and the run can then be handed over again. Another person's action at a state of their own does not end it.
-- A handover holds the permissions the person had when they handed over. Only the choices of those permissions are made. It is not checked again when that person's permissions change later: the handover is a decision they made then, and it is in the history.
+- Two actions exist outside the map. `cancel` is there for the person who started the run and for the owner, while the run is open. `try_again` is there for the owner when the run is in `needs_person`.
 - `text` says the same as the fields, in words. It is for the model, and for a client that can't draw a step.
 
 The engine gives a step this way, and gives the proof only to a client that said `proof: true`. A client that named the extension without it gets no proof from the tool form either. A step also says `group`, `waitsFor` and `waitsForWords` (section 6). `waitsFor` holds the permissions the run waits for now. `waitsForWords` says each of them in the flow's own words, in the same order, such as `["approve a refund"]`, so a client can write "Waits for someone who may approve a refund." In the tool form the step is the `view` in a tool result's `structuredContent`, and the proof is in `_meta` under the key `mcp-flows/code`.
 
 ### 8. Showing a step, and sending a choice back
 
+This section binds only a client that agreed to the extension. A client without it uses the tool form (see [Backward Compatibility](#backward-compatibility)).
+
 #### What the client does
 
 A client that named the extension:
 
-- MUST draw a waiting step itself, in its own interface, from `fields`, `actions` and `text`. The page or view comes from the client, not from the server and not from the model.
-- SHOULD show `fields` as labels and values in two columns, `text` as a summary, and each action as a button. An action with fields gets a small form made from the field types.
+- MUST draw a waiting step itself, in its own interface, from `fields`, `actions`, `draft` and `text`. The page or view comes from the client, not from the server and not from the model.
+- SHOULD show `fields` as labels and values in two columns, `text` as a summary, and each action as a button. An action's proposed values (`draft`) are shown as labels and values next to its button.
 - MUST show every action the step has, also `cancel`, and MUST NOT add one.
 - SHOULD keep the step in view beside the chat, and ask for it again with `flows/step` after each move, so it is never out of date.
 - SHOULD treat what it draws as the view of one step of one run, in one of five states:
@@ -380,6 +376,7 @@ A step's screen has no boxes to type in. A flow runs inside a conversation, so w
 - A person may propose for an action only if they may take it.
 - A client SHOULD NOT offer boxes to type values in. It MAY let the person press one of a few choices, when an action asks for nothing else.
 - A model SHOULD only propose what the person said.
+- So a door without a chat can decide, but it can't give values. A screen shows values and takes a press. A step that needs values needs a chat, or another client that can propose. The engine's own web page is such a door: a person can approve there, and can't fill in a first request.
 
 #### `flows/propose`
 
@@ -391,14 +388,14 @@ Takes `run`, `step`, `action` and `data`. Gives the step as it is now, with the 
 
 - It proposes, and never chooses. It takes no `proof`, the run stays where it is, and nothing is written in the history.
 - `data` may hold a part of what the action needs. Each value is checked against its field, and a field the action doesn't have is refused.
-- The server refuses it with `outdated_view` when `step` is not the run's step now, `no_action` when the step has no such action, `not_allowed` when the person may not take the action, `nothing_to_propose` when the action takes no values, and `bad_data` when a value doesn't fit. A refused proposal changes nothing.
+- The server refuses it with `no_run` when there is no such run, `outdated_view` when `step` is not the run's step now, `too_late` when the step's time has passed, `already_open` when a value says what the run is about and the person has another open run about that, `no_action` when the step has no such action, `not_allowed` when the person may not take the action, `nothing_to_propose` when the action takes no values, and `bad_data` when a value doesn't fit. A refused proposal changes nothing.
 
 #### A start with values
 
 A start MAY carry a proposal for the first step, when the flow starts at a step that waits for a person: `flows/start` takes `propose: { "action": "send", "data": { … } }`. The server starts the run and keeps the proposal in one go, and the step it gives already has the `draft`. The answer has `proposed: true`.
 
 - The proposal is checked as any other, and it chooses nothing. When it is refused, no run is started.
-- When the person already has an open run for the same thing, that run is given back with `already: true`. The values are proposed on it as any proposal would be. A value that doesn't fit is refused, as on a new run. When the run has left its first step, it is given back as it is, with `proposed: false` and `why`, a sentence that says so.
+- When the person already has an open run for the same thing, that run is given back with `already: true`. The values are proposed on it as any proposal would be. A value that doesn't fit is refused, as on a new run. When the run has left its first step, or the step's time has passed, it is given back as it is, with `proposed: false` and `why`, a sentence that says so.
 - What a run is about may come with the input, or only with the proposed values. Both find the open run.
 - A flow that starts at any other step refuses a start with `propose`.
 
@@ -414,7 +411,6 @@ In the tool form the values are named by the choice: `{ "order_id": "1004", "pro
 - A client MUST send the proof only as the direct result of the person's press on that action. It MUST NOT send it because of anything a model, a tool result or a page said.
 - `try_again` follows the same rule: it needs the proof when the state it goes back to can lead to something that can't be undone.
 - `cancel` never needs a proof.
-- `hand_over` always needs the proof. A model can't give itself the right to go on without a person.
 
 So a model can pass on "change the amount to 80", but never "approve".
 
@@ -490,6 +486,10 @@ This section gives the reasons for the main choices, and what was left out. Each
 - **Telling a client that a run moved.** A client asks with `flows/step`. There is no notification.
 - **One open run across people.** The rule is for each person. Across people, it would tell one person that another has a run they may not see.
 - **A time limit that forgets.** `forgets` belongs to a line. A time limit that leads back to an earlier state forgets nothing.
+- **Handing a run over.** A person could let a run go on without them at states the flow marks for that. The engine has tried it. It is left out because it is hard to say exactly what the person agreed to without keeping what they saw. A flow's own rules already let small cases pass.
+- **A setting that takes the person away.** This draft has no levels. A state that waits for a person asks a person, on every server. The flow's author decides where a person is needed, and a flow that needs nobody has no person's states and already runs to its end by itself.
+- **Telling a step's screen that it was drawn again.** MCP Apps doesn't say when a client draws a screen again from an old result. This draft's answer is that a screen checks the run's step before it acts.
+- **Fetching a run's history.** A server keeps it, and shows it in its own way. There is no method for it on the wire.
 - **Looks.** A step has no colours, layout or pictures.
 - **Flows inside flows, steps side by side, and loops** beyond a line that goes back.
 - **How a flow is tested and published.** The engine walks every way through a map before it publishes it. That is the reference build's work, not the wire's.
