@@ -28,7 +28,7 @@ test("proposed values show in the step, and move nothing", async () => {
   const { engine, run, paid, draft } = await setUp();
   assert.equal(draft(), null);
   engine.propose({ run: run.id, step: run.step, action: "change", data: { amount: eur(8000) }, user: manager });
-  assert.deepEqual(draft(), { action: "change", fields: [{ name: "amount", label: "Amount", type: "money", value: eur(8000) }] });
+  assert.deepEqual(draft(), { action: "change", fields: [{ name: "amount", label: "Amount", type: "money", value: eur(8000) }], missing: [] });
   const { view } = engine.show(run.id, manager);
   assert.deepEqual([view.state, view.step, view.fields.find(({ name }) => name === "amount").value], ["review", run.step, eur(9000)]);
   assert.deepEqual(paid, []);
@@ -55,6 +55,7 @@ test("only values that fit a choice this person has can be proposed", async () =
   const propose = (action, data, user = manager) => () => engine.propose({ run: run.id, step: run.step, action, data, user });
   assert.throws(propose("change", { amount: "a lot" }), { code: "bad_data" });
   assert.throws(propose("change", {}), { code: "bad_data" });
+  assert.throws(propose("reject", { reason: 5 }), { code: "bad_data" });
   assert.throws(propose("change", { amount: eur(1), more: 1 }), { code: "bad_data" });
   assert.throws(propose("vanish", {}), { code: "no_action" });
   // Approving asks for nothing, so there is nothing to propose: it is pressed on the card.
@@ -80,4 +81,28 @@ test("a value that isn't given stays as the card shows it", async (t) => {
   // A second proposal for the same choice adds to the first: the card was showing the new title.
   engine.propose({ run: run.id, step: run.step, action: "save_changes", data: { summary: "Shorter." }, user: author });
   assert.deepEqual(values(), { ...input, title: "Hello there", summary: "Shorter." });
+});
+
+test("a part of what a choice needs is kept, and the choice waits for the rest", async (t) => {
+  const request = await loadFlow(`${import.meta.dirname}/../flows/refund-request`);
+  const person = { id: "ana", roles: ["clerk"] };
+  const engine = createEngine({ store: openStore({ environment: "sandbox" }), flows: [request], environment: { name: "sandbox", connections: { orders: {}, payments: {} } } });
+  const run = await engine.start({ flow: "refund.request", version: "1.0.0", input: {}, user: person });
+  const draft = () => engine.show(run.id, person).view.draft;
+  const propose = (data) => engine.propose({ run: run.id, step: run.step, action: "send", data, user: person });
+
+  // "I want a refund for order 1004": the order is known, the rest isn't yet.
+  propose({ order_id: "1004" });
+  assert.deepEqual(draft().fields.map(({ name, value }) => [name, value]), [["order_id", "1004"]]);
+  assert.deepEqual(draft().missing.map(({ name }) => name), ["amount", "reason"]);
+  // The choice can't be made with a part, whoever sends it.
+  await assert.rejects(engine.act({ run: run.id, step: run.step, action: "send", data: { order_id: "1004" }, code: engine.show(run.id, person).code, user: person }), { code: "bad_data" });
+  // A value still has to fit its field, and a field the choice doesn't have is refused.
+  assert.throws(() => propose({ amount: "a lot" }), { code: "bad_data" });
+  assert.throws(() => propose({ colour: "red" }), { code: "bad_data", message: `"colour" isn't expected here.` });
+  assert.throws(() => propose(null), { code: "bad_data" });
+
+  propose({ amount: { cents: 7000, currency: "EUR" }, reason: "I changed my mind." });
+  assert.deepEqual(draft().missing, []);
+  assert.deepEqual(draft().fields.map(({ name }) => name), ["order_id", "amount", "reason"]);
 });
