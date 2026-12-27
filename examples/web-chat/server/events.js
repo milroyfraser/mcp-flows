@@ -1,7 +1,7 @@
 // One turn of the chat as AG-UI events, the events Converse reads.
 //
 // The model answers in steps. A step is some text, then maybe tool calls. Each call gets its
-// result, and a result with a card adds a `card` event, which Converse keeps as a `data-card`
+// result, and a result with a view adds a `view` event, which Converse keeps as a `data-view`
 // part of the message. `newId` makes the IDs, so a test can give its own.
 
 import { randomUUID } from "node:crypto";
@@ -37,14 +37,14 @@ export function turnEvents({ threadId, newId = randomUUID }) {
       return [...endText(), { type: "TOOL_CALL_START", toolCallId: id, toolCallName: name }, { type: "TOOL_CALL_ARGS", toolCallId: id, delta: JSON.stringify(input ?? {}) }, { type: "TOOL_CALL_END", toolCallId: id }];
     },
 
-    // Its result: the words for the transcript, and the view for the card. The code in `_meta`
+    // Its result: the words for the transcript, and the view to draw. The code in `_meta`
     // is left out here, so it can't reach the chat's messages.
     toolResult({ id }, result) {
       const words = wordsOf(result);
       const view = viewOf(result);
       return [
         { type: "TOOL_CALL_RESULT", messageId: newId(), toolCallId: id, content: words, role: "tool", ...(result?.isError ? { metadata: { error: words } } : {}) },
-        ...(view ? [{ type: "CUSTOM", name: "card", value: { id: view.run, view } }] : []),
+        ...(view ? [{ type: "CUSTOM", name: "view", value: { id: view.run, view } }] : []),
       ];
     },
 

@@ -1,7 +1,7 @@
 // The HTTP side: the built page, and two addresses of its own.
 //
 //   POST /chat  one turn. The answer streams back as AG-UI events, one JSON object on each line
-//   POST /card  a call from a card's frame: flows_open or flows_press
+//   POST /view  a call from a view's frame: flows_open or flows_press
 //
 // There is no sign-in, so it has to be sure a request comes from its own page on this computer:
 //   - The `Host` must be this computer's own name and port. A page of another site that points
@@ -35,7 +35,7 @@ async function jsonOf(request) {
   }
 }
 
-// `chat` is from chat.js, `page` is the card's HTML, and `built` is the folder of the built page.
+// `chat` is from chat.js, `page` is the view's HTML, and `built` is the folder of the built page.
 export function createHttp({ chat, page, built, onProblem = () => {} }) {
   const server = createServer(async (request, response) => {
     const give = (status, type, body) => (response.writeHead(status, { "Content-Type": type, "Cache-Control": "no-store" }), response.end(body));
@@ -48,11 +48,11 @@ export function createHttp({ chat, page, built, onProblem = () => {} }) {
 
       if (request.method === "POST") {
         if (!request.headers["content-type"]?.startsWith("application/json")) throw refuse(415, "Send JSON.");
-        if (pathname !== "/chat" && pathname !== "/card") throw refuse(404, "Not found.");
+        if (pathname !== "/chat" && pathname !== "/view") throw refuse(404, "Not found.");
         const body = await jsonOf(request);
         if (body === null || typeof body !== "object") throw refuse(400, "Send JSON.");
 
-        if (pathname === "/card") return give(200, "application/json", JSON.stringify(await chat.fromCard({ threadId: body.threadId, name: String(body.name), input: body.arguments })));
+        if (pathname === "/view") return give(200, "application/json", JSON.stringify(await chat.fromView({ threadId: body.threadId, name: String(body.name), input: body.arguments })));
 
         // Converse sends the new message only. The thread is kept here.
         const said = Array.isArray(body.messages) ? body.messages.findLast((one) => one?.role === "user")?.content : "";
@@ -64,8 +64,8 @@ export function createHttp({ chat, page, built, onProblem = () => {} }) {
       }
       if (request.method !== "GET") throw refuse(405, "Not allowed.");
 
-      // The card's page, for the frame.
-      if (pathname === "/card.html") return give(200, "text/plain; charset=utf-8", page);
+      // The view's page, for the frame.
+      if (pathname === "/view.html") return give(200, "text/plain; charset=utf-8", page);
       const file = normalize(join(built, pathname === "/" ? "index.html" : pathname));
       if (!file.startsWith(built + sep) || !TYPES[extname(file)] || !existsSync(file)) throw refuse(404, "Not found.");
       give(200, TYPES[extname(file)], readFileSync(file));
