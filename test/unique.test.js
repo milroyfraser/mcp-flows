@@ -130,5 +130,14 @@ test("the refund example takes the order at the start, so a second ask opens the
   const again = await begin({ order_id: "1004" });
   assert.deepEqual([again.id, again.already], [first.id, true]);
   // Without an order the start can't know, as before.
-  assert.notEqual((await begin({})).id, first.id);
+  const blank = await begin({});
+  assert.notEqual(blank.id, first.id);
+
+  // The person changes their mind about the order: the proposal says what the run is about now.
+  engine.propose({ run: first.id, step: first.step, action: "send", data: { order_id: "1005" }, user: clerk });
+  assert.equal((await begin({ order_id: "1005" })).id, first.id);
+  // So 1004 is free again, here for the run that started without an order.
+  engine.propose({ run: blank.id, step: blank.step, action: "send", data: { order_id: "1004" }, user: clerk });
+  // The press keeps it: the run is about 1005 from then on.
+  await engine.act({ run: first.id, step: first.step, action: "send", data: { order_id: "1005", amount: eur(7000), reason: "I changed my mind." }, code: engine.show(first.id, clerk).code, user: clerk }).catch(() => {});
 });
