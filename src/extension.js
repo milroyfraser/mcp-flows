@@ -122,7 +122,9 @@ export function flowsExtension({ engine, userOf, onProblem = () => {} }) {
           const definition = mayStart(user).find(({ manifest }) => manifest.flow === name);
           if (!definition) throw new Refusal(404, "no_flow", "There's no such flow.");
           const { flow, version } = definition.manifest;
-          return stepOf((await engine.start({ flow, version, input, user })).id, user, context);
+          const run = await engine.start({ flow, version, input, user });
+          // `already` says that no new run was made: this is the open one for the same thing.
+          return { ...stepOf(run.id, user, context), ...(run.already ? { already: true } : {}) };
         }),
       );
 
