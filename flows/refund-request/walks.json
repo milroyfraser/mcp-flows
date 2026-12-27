@@ -55,5 +55,28 @@
     "steps": [{ "action": "send", "data": { "order_id": "1004", "amount": { "cents": 7000, "currency": "EUR" }, "reason": "I ordered the wrong size." } }, { "action": "approve" }],
     "ends": "done"
   },
+  {
+    "name": "Sent back with a note, changed, and paid",
+    "input": {},
+    "gives": { "reason.sort": [{ "kind": "damaged" }, { "kind": "damaged" }] },
+    "steps": [
+      { "action": "send", "data": { "order_id": "1003", "amount": { "cents": 5000, "currency": "EUR" }, "reason": "The handle was broken." } },
+      { "action": "send_back", "data": { "note": "Only the handle was broken. Ask for the price of the handle." } },
+      { "action": "send", "data": { "order_id": "1003", "amount": { "cents": 2500, "currency": "EUR" }, "reason": "The handle was broken." } }
+    ],
+    "ends": "done"
+  },
+  {
+    "name": "Sent back without a note, asked again, and not refunded",
+    "input": {},
+    "gives": { "reason.sort": [{ "kind": "other" }, { "kind": "changed mind" }] },
+    "steps": [
+      { "action": "send", "data": { "order_id": "1004", "amount": { "cents": 12900, "currency": "EUR" }, "reason": "Not sure." } },
+      { "action": "send_back" },
+      { "action": "send", "data": { "order_id": "1004", "amount": { "cents": 12900, "currency": "EUR" }, "reason": "I found it cheaper." } },
+      { "action": "reject" }
+    ],
+    "ends": "rejected"
+  },
   { "name": "Nobody fills it in", "input": {}, "steps": [{ "timeout": true }], "ends": "stopped" }
 ]

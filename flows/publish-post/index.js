@@ -1,5 +1,5 @@
 // Publish a post. There's no prompt in it: the draft is written before the flow starts.
-// The card shows what the check gave back, and the same values are published, so what a person
+// The view shows what the check gave back, and the same values are published, so what a person
 // approves is exactly what goes out.
 
 const isLink = (text) => {
@@ -56,7 +56,7 @@ export const rules = {
   draftIsReady: ({ check }) => check.ready,
 };
 
-export const cards = {
+export const views = {
   draft: {
     shows: { to_fix: "text?", title: "string", summary: "string", text: "text", link: "string", address: "url?" },
     actions: {

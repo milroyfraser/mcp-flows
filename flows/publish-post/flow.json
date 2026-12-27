@@ -3,7 +3,7 @@
   "flow": "post.publish",
   "version": "1.0.0",
   "title": "Publish a post",
-  "description": "Publishes a finished draft on the blog. A person checks it on a card first, can change it there, and presses Publish.",
+  "description": "Publishes a finished draft on the blog. A person checks it on a view first, can change it there, and presses Publish.",
   "input": { "title": "string", "text": "text", "summary": "string?", "link": "string?" },
   "permissions": { "posts:write": "write a post", "posts:publish": "publish a post" },
   "starts": ["posts:write"],
@@ -24,7 +24,7 @@
     "review": {
       "type": "wait",
       "title": "Ready to publish?",
-      "card": "draft",
+      "view": "draft",
       "takes": { "title": "check.title", "summary": "check.summary", "text": "check.text", "link": "check.link", "address": "check.address", "to_fix": "check.to_fix" },
       "time_limit": "14d"
     },
@@ -34,7 +34,7 @@
       "tool": "blog.publish",
       "takes": { "slug": "check.slug", "title": "check.title", "summary": "check.summary", "text": "check.text", "link": "check.link" }
     },
-    "done": { "type": "end", "title": "Published", "card": "published", "takes": { "title": "check.title", "address": ["publish_blog.address", "review.posted_at"] } },
+    "done": { "type": "end", "title": "Published", "view": "published", "takes": { "title": "check.title", "address": ["publish_blog.address", "review.posted_at"] } },
     "stopped": { "type": "end", "title": "Not published" }
   },
   "lines": [

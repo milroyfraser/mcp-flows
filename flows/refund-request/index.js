@@ -72,6 +72,14 @@ export const tools = {
 
 Judge what happened to their own order, not single words.`,
   },
+  "refund.send_back": {
+    description: "Says that the request was sent back, in the approver's words if they gave any.",
+    labels: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    deterministic: true,
+    input: { note: "string?" },
+    output: { message: "string" },
+    run: ({ input: { note } }) => ({ message: note?.trim() || "Change what is wrong, and ask again." }),
+  },
   "refund.pay": {
     description: "Pays money back for an order. This can't be undone.",
     labels: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
@@ -117,18 +125,23 @@ export const rules = {
   canBePaid: ({ look_up, pay_small }) => (pay_small ?? look_up).can_pay,
 };
 
-export const cards = {
+export const views = {
   request: {
-    // The order, when the person gave it as they started.
-    shows: { order_id: "string?" },
+    // The order, when the person gave it as they started. After a request was sent back, also
+    // what the approver said and what was asked before, so the person only changes what is wrong.
+    shows: { sent_back: "string?", order_id: "string?", amount: "money?", reason: "text?" },
     actions: { send: { order_id: "string", amount: "money", reason: "text" } },
-    labels: { order_id: "Order", reason: "Why, in their own words", send: "Ask for this refund" },
-    text: () => "Which order, how much should be paid back, and why?",
+    labels: { sent_back: "Sent back", order_id: "Order", amount: "To pay back", reason: "Why, in their own words", send: "Ask for this refund" },
+    text: ({ sent_back, order_id, amount, reason }) =>
+      sent_back
+        ? [`This request was sent back: ${sent_back}`, `Asked before: ${words(amount)} for order ${order_id}.`, "Ask the person what to change, and propose only that.", `Reason: ${reason}`].join("\n")
+        : "Which order, how much should be paid back, and why?",
   },
   approval: {
     shows: { problem: "string?", order_id: "string", amount: "money", paid: "money?", refunded: "money?", reason: "text", kind: KINDS },
-    actions: { approve: {}, reject: {}, correct: { kind: KINDS } },
-    labels: { problem: "This can't be paid", order_id: "Order", amount: "To pay back", paid: "Paid for the order", refunded: "Paid back before", kind: "Kind of reason, read by a model", approve: "Pay it back", reject: "Don't refund", correct: "Save the kind" },
+    // The note may be left out, so the request can be sent back where there is no chat.
+    actions: { approve: {}, reject: {}, correct: { kind: KINDS }, send_back: { note: "string?" } },
+    labels: { problem: "This can't be paid", order_id: "Order", amount: "To pay back", paid: "Paid for the order", refunded: "Paid back before", kind: "Kind of reason, read by a model", approve: "Pay it back", reject: "Don't refund", correct: "Save the kind", send_back: "Send back", note: "What to change" },
     text: ({ problem, order_id, amount, paid, refunded, reason, kind }) =>
       [
         problem && `This can't be paid: ${problem}`,
