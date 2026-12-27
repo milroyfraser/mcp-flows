@@ -30,7 +30,7 @@ test("every example flow has walks that pass", async (t) => {
 
 test("walks pass only when they take every line and time limit", async () => {
   assert.deepEqual(await walk(walks), { passed: true, walks: walks.map(({ name }) => ({ name, problem: null })), problems: [] });
-  assert.deepEqual((await walk(walks.slice(0, 2))).problems, ["No walk takes the line from review to rejected (manager, reject)."]);
+  assert.deepEqual((await walk(walks.slice(0, 2))).problems, ["No walk takes the line from review to rejected (refunds:approve, reject)."]);
   const { passed, problems } = await walk([walks[0], walks[2]]);
   assert.equal(passed, false);
   assert.equal(problems.filter((one) => one.startsWith("No walk takes")).length, 3);
@@ -42,7 +42,7 @@ test("a walk that goes wrong says where, and its lines don't count", async () =>
   assert.match(problems[0], /"rejected": it's in rejected, not done/);
   assert.match(problems[1], /review to rejected/);
   assert.match((await walk([{ ...walks[1], steps: [{ action: "jump" }] }])).problems[0], /step 1 failed: review has no action jump/);
-  assert.match((await walk([{ ...walks[1], steps: [{ action: "approve", as: "clerk" }] }])).problems[0], /can't do this/);
+  assert.match((await walk([{ ...walks[1], steps: [{ action: "approve", as: "refunds:request" }] }])).problems[0], /can't do this/);
   assert.match((await walk([{ ...walks[0], steps: [{ timeout: true }] }])).problems[0], /isn't waiting/);
   const broken = { ...connections, payments: { refund: () => Promise.reject(new Error("closed")) } };
   assert.match((await walk(walks, { connections: broken })).problems[0], /needs_person, not done.*closed/);
@@ -93,7 +93,7 @@ test("what's published is what was tested, and it can't change after", async (t)
   const both = await loadPublished({ home, store });
   assert.deepEqual(both.map(({ manifest }) => manifest.version), ["1.0.0", "1.1.0"]);
   const engine = createEngine({ store, flows: both, environment: { name: "live", connections } });
-  assert.equal((await engine.start({ flow: "test.refund", version: "1.0.0", input, user: { id: "ana", roles: ["clerk"] } })).state, "review");
+  assert.equal((await engine.start({ flow: "test.refund", version: "1.0.0", input, user: { id: "ana", permissions: ["refunds:request"] } })).state, "review");
 
   appendFileSync(join(home, "test.refund/1.0.0/index.js"), "\n");
   await assert.rejects(loadPublished({ home, store }), { code: "published_changed" });
@@ -129,16 +129,16 @@ test("a prompt tool goes live only with checked examples and enough right answer
   const { folder, store, go } = setUp(t);
   const files = (checked, passMark) => {
     const examples = ["high", "low"].map((level) => ({ input: { words: level }, answer: { level }, checked }));
-    const tool = `{ description: "Sorts.", labels: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }, deterministic: false, model: "ollama/tiny:1b", prompt: "Sort.", examplesOwner: "kim", passMark: ${passMark}, examples: ${JSON.stringify(examples)}, input: { words: "string" }, output: { level: ["low", "high"] } }`;
+    const tool = `{ description: "Sorts.", labels: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }, deterministic: false, model: "ollama/tiny:1b", prompt: "Sort.", examplesOwner: "words:check", passMark: ${passMark}, examples: ${JSON.stringify(examples)}, input: { words: "string" }, output: { level: ["low", "high"] } }`;
     writeFileSync(join(folder, "index.js"), `export const tools = { "words.sort": ${tool} };\n`);
   };
   writeFileSync(
     join(folder, "flow.json"),
-    JSON.stringify({ format: "0.1", flow: "test.sort", version: "1.0.0", title: "Sort", description: "Sorts.", input: { words: "string" }, starts: ["clerk"], owner: "kim", start: "sort", states: { sort: { type: "work", title: "Sort", tool: "words.sort", takes: { words: "input.words" } }, done: { type: "end", title: "Done" } }, lines: [{ from: "sort", to: "done", who: "system", rule: "always" }] }),
+    JSON.stringify({ format: "0.1", flow: "test.sort", version: "1.0.0", title: "Sort", description: "Sorts.", input: { words: "string" }, permissions: { "words:sort": "sort words", "words:check": "check the examples" }, starts: ["words:sort"], owner: "words:check", start: "sort", states: { sort: { type: "work", title: "Sort", tool: "words.sort", takes: { words: "input.words" } }, done: { type: "end", title: "Done" } }, lines: [{ from: "sort", to: "done", who: "system", rule: "always" }] }),
   );
   writeFileSync(join(folder, "walks.json"), JSON.stringify([{ name: "sorted", input: { words: "a" }, gives: { "words.sort": [{ level: "low" }] }, steps: [], ends: "done" }]));
   const alwaysLow = async () => ({ output: { level: "low" } });
-  const checked = { by: "kim", role: "kim" };
+  const checked = { by: "kim", permission: "words:check" };
   files(null, 0.5);
   await assert.rejects(go({ ask: () => assert.fail("asked") }), (error) => error.code === "prompts_not_ready" && /2 of 2 examples aren't checked/.test(error.message));
   files(checked, undefined);

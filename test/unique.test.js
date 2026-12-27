@@ -7,9 +7,9 @@ import { test } from "node:test";
 import { createEngine, defineFlow, loadFlow, openStore } from "../src/index.js";
 
 const refund = await loadFlow(`${import.meta.dirname}/fixtures/refund`);
-const clerk = { id: "ana", roles: ["clerk"] };
-const other = { id: "kim", roles: ["clerk"] };
-const manager = { id: "ben", roles: ["manager"] };
+const clerk = { id: "ana", permissions: ["refunds:request"] };
+const other = { id: "kim", permissions: ["refunds:request"] };
+const manager = { id: "ben", permissions: ["refunds:approve"] };
 const eur = (cents) => ({ cents, currency: "EUR" });
 const connections = { database: { find: () => ({ known: true }) }, payments: { refund: () => ({ refund_id: "r-1" }) } };
 const parts = await import("./fixtures/refund/index.js");
