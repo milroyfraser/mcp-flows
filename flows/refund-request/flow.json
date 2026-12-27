@@ -6,6 +6,7 @@
   "description": "Asks for a refund of an order. The person fills in the order, the amount and the reason on a card, in their own words. A small refund with a simple reason is paid at once. A manager decides about every other one.",
   "input": {},
   "starts": ["clerk"],
+  "unique": ["order_id"],
   "owner": "support",
   "start": "request",
   "states": {

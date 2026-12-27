@@ -79,8 +79,33 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
   };
 
   // Keeps a new run in its first state, and gives its ID. Call it inside store.together.
-  function add({ manifest }, input, { who, name = null }) {
-    const run = { id: randomUUID(), flow: manifest.flow, version: manifest.version, state: manifest.start, step: 0, data: { input }, visits: {}, working: 0, started_by: who, started_at: now(), changed_at: now() };
+  // What a run is about, from the values at hand, as one text. Null while the flow names nothing
+  // or a named value isn't there yet. "1004", " 1004" and the same amount written in another
+  // order are the same thing.
+  const plain = (value) => (typeof value === "string" ? value.trim().toLowerCase() : value !== null && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, plain(value[key])])) : value);
+  const aboutOf = ({ unique }, values) => (Array.isArray(unique) && unique.every((name) => Object.hasOwn(values, name) && values[name] !== undefined) ? JSON.stringify(unique.map((name) => plain(values[name]))) : null);
+  // What an open run is about now: what a person gave, or else what is proposed at its step.
+  // The second is read from the proposal as it stands, so it is never out of date.
+  const aboutNow = (run, manifest) => run.unique_key ?? (run.draft?.step === run.step ? aboutOf(manifest, run.draft.data) : null);
+  // Another open run that this person started, of this flow, about the same thing. A run whose
+  // version isn't loaded can't be opened, so it doesn't count. A run that an event started has
+  // no person behind it, and the event's own ID keeps it single.
+  function openAbout(flow, person, key, not = null) {
+    if (key === null || person.startsWith("event:")) return null;
+    return store.openBy(flow, person).find((run) => run.id !== not && known.has(`${run.flow}@${run.version}`) && aboutNow(run, definitionOf(run).manifest) === key) ?? null;
+  }
+  // The same person can't have two open runs about the same thing. A run the asker has a part
+  // in is named, so they can go on with it.
+  function onlyOne(run, manifest, values, user) {
+    const key = aboutOf(manifest, values);
+    const other = openAbout(manifest.flow, run.started_by, key, run.id);
+    if (!other) return run.started_by.startsWith("event:") ? null : key;
+    const named = partOf(other, user) !== null;
+    throw Object.assign(new Refusal(409, "already_open", named ? `There's already an open run for this: ${other.id}. Open that one and go on with it, or cancel one of the two.` : "There's already an open run for this."), named ? { run: other.id } : {});
+  }
+
+  function add({ manifest }, input, { who, name = null, about = null }) {
+    const run = { id: randomUUID(), unique_key: about, flow: manifest.flow, version: manifest.version, state: manifest.start, step: 0, data: { input }, visits: {}, working: 0, started_by: who, started_at: now(), changed_at: now() };
     store.add(run);
     store.note(run.id, { kind: "start", who, name, input });
     enter({ ...run, state: null }, manifest.start, { who });
@@ -337,7 +362,11 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
       if (!manifest.starts?.some((role) => can(user, role))) throw new Refusal(403, "not_allowed", "You can't start this flow.");
       const clean = cleaned(input);
       checkShape(manifest.input, clean);
-      return work(store.together(() => add(definition, clean, { who: user.id })));
+      // When the person already has an open run about the same thing, that run is the answer.
+      const about = aboutOf(manifest, clean);
+      const open = openAbout(manifest.flow, user.id, about);
+      if (open) return { ...open, already: true };
+      return work(store.together(() => add(definition, clean, { who: user.id, about })));
     },
 
     // An outside system says that something happened. `headers` have small letters, and `body` is
@@ -408,10 +437,12 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
       });
       if (!allowed) throw new Refusal(409, "not_now", "This can't be done now.");
       const via = pressedBy(run, user, code, isFinal(definitionOf(run), lines.map(({ to }) => to), givenOf(run)));
+      // What the run is about may only be known now, from what this choice brings.
+      const about = onlyOne(run, manifest, clean, user) ?? run.unique_key;
       store.together(() => {
         store.note(id, { kind: "action", who: user.id, from_state: run.state, name: action, input: clean, via });
         candidates.save(run, taken(run.data, state.takes), clean, user);
-        follow(run, lines, changed, { who: user.id, fields: { data: changed } });
+        follow(run, lines, changed, { who: user.id, fields: { data: changed, ...(about === null ? {} : { unique_key: about }) } });
       });
       return work(id);
     },
@@ -445,6 +476,8 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
       const unknown = Object.keys(whole).filter((name) => !Object.hasOwn(shape, name));
       if (unknown.length) throw new Refusal(422, "bad_data", unknown.map((name) => `"${name}" isn't expected here.`).join(" "));
       checkShape(Object.fromEntries(Object.keys(whole).map((name) => [name, shape[name]])), whole);
+      // What the run would be about is checked now, and read from the proposal while it stands.
+      onlyOne(run, manifest, whole, user);
       // The history keeps what was chosen, not what was proposed: the press writes the values.
       store.change(id, run.step, { draft: { step: run.step, action, data: whole } });
     },

@@ -25,7 +25,9 @@ async function setUp(t, answer = "damaged", definition = flow, change = (payment
   const orders = fakeOrders({ file: join(folder, "orders.jsonl") });
   const engine = createEngine({ store: openStore({ environment: "sandbox" }), flows: [definition].flat(), environment: { name: "sandbox", connections: { orders, payments }, ollama: address, level } });
   const press = (run, action, data, user = manager) => engine.act({ run: run.id, step: run.step, action, data, code: engine.show(run.id, user).code, user });
-  const begin = () => engine.start({ flow: "refund.request", version: "1.0.0", input: {}, user: clerk });
+  // Each request comes from another clerk: one person can't have two open ones for one order.
+  let clerks = 0;
+  const begin = () => engine.start({ flow: "refund.request", version: "1.0.0", input: {}, user: { ...clerk, id: `clerk-${++clerks}` } });
   const ask = async (order_id, amount, reason = "It was broken.") => press(await begin(), "send", { order_id, amount, reason }, clerk);
   const value = (run, name) => engine.show(run.id, manager).view.fields.find((field) => field.name === name)?.value;
   const paid = () => payments.log().map(({ order_id, amount }) => [order_id, amount]);
@@ -200,7 +202,7 @@ test("two versions of the flow share the one-at-a-time guard", async (t) => {
   const newer = defineFlow({ ...structuredClone(flow.manifest), version: "1.1.0" }, again);
   assert.notEqual(newer.tools, flow.tools);
   const { engine, press, paid } = await setUp(t, "damaged", [flow, newer]);
-  const ask = async (version) => press(await engine.start({ flow: "refund.request", version, input: {}, user: clerk }), "send", { order_id: "1005", amount: eur(2000), reason: "It was broken." }, clerk);
+  const ask = async (version, at) => press(await engine.start({ flow: "refund.request", version, input: {}, user: { ...clerk, id: `clerk-${at}` } }), "send", { order_id: "1005", amount: eur(2000), reason: "It was broken." }, clerk);
   const runs = await Promise.all(["1.0.0", "1.1.0", "1.0.0", "1.1.0"].map(ask));
   assert.deepEqual(runs.map(({ state }) => state).sort(), ["done", "done", "review", "review"]);
   assert.equal(paid().length, 2);

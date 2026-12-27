@@ -20,6 +20,7 @@ The map holds names and places, never code or sums. `test/fixtures/refund` is a 
 | `input` | The shape of what a run starts with |
 | `starts` | The roles that may start a run. It can be left out when there's a `starts_on` |
 | `starts_on` | The event that starts a run, such as `{ "connection": "payments", "event": "payment.failed" }` |
+| `unique` | What a run is about, as a list of field names, such as `["order_id"]`. The same person then has one open run for it. `[]` means one open run for each person. See [One open run for one thing](../guide/05-running-and-waiting.md#one-open-run-for-one-thing) |
 | `owner` | The role that helps a run that's stuck |
 | `start` | The first state |
 | `states` | Each state, by name |

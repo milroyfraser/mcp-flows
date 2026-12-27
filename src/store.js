@@ -142,6 +142,8 @@ const MIGRATIONS = [
   { id: "2026-12-26-handed-roles", up: (db) => db.exec("ALTER TABLE runs ADD COLUMN handed_roles TEXT") },
   // Values an AI client proposed for one action of the step the run is at. See propose in engine.js.
   { id: "2026-12-27-draft", up: (db) => db.exec("ALTER TABLE runs ADD COLUMN draft TEXT") },
+  // What a run is about, when its flow says what makes a run unique. See `unique` in engine.js.
+  { id: "2026-12-27-unique", up: (db) => db.exec("ALTER TABLE runs ADD COLUMN unique_key TEXT; CREATE INDEX runs_open_by ON runs (flow, started_by) WHERE ended_at IS NULL;") },
 ];
 
 const JSON_FIELDS = ["data", "visits", "input", "output", "limits", "answer", "roles", "redirects", "about", "handed_roles", "draft"];
@@ -198,6 +200,8 @@ export function openStore({ path = ":memory:", environment, now = Date.now }) {
     addEvent: (connection, id, run) => void insert("events", { connection, id, run, at: now() }),
     hasEvent: (connection, id) => Boolean(db.prepare("SELECT 1 FROM events WHERE connection = ? AND id = ?").get(connection, id)),
     run: (id) => read(db.prepare("SELECT * FROM runs WHERE id = ?").get(id)) ?? null,
+    // The open runs of a flow that one person started, oldest first.
+    openBy: (flow, person) => db.prepare("SELECT * FROM runs WHERE flow = ? AND started_by = ? AND ended_at IS NULL ORDER BY started_at, rowid").all(flow, person).map(read),
     runs: () => db.prepare("SELECT * FROM runs ORDER BY started_at DESC, rowid DESC").all().map(read),
     history: (id) => db.prepare("SELECT * FROM history WHERE run = ? ORDER BY id").all(id).map(read),
     // Whether this person made a choice on the run: an action, "try again", or a cancel.

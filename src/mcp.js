@@ -41,7 +41,7 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
 
   // A client that names the flows extension but doesn't say it keeps the proof from the model
   // gets no proof here either. See section 3 of spec/flows.md.
-  function shown(id, user, context) {
+  function shown(id, user, context, already = false) {
     const said = flowsOf(context);
     const { view, code } = engine.show(id, user);
     const choices = view.actions.map(({ name, label, fields, final, blocked }) => {
@@ -49,7 +49,7 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
       return `- ${name}: ${label}${notes.length ? ` (${notes.join("; ")})` : ""}`;
     });
     const proposed = view.draft && `Proposed for ${view.draft.action}: ${JSON.stringify(Object.fromEntries(view.draft.fields.map(({ name, value }) => [name, value])))}. The card shows this. ${view.draft.missing.length ? `Still needed: ${view.draft.missing.map(({ name }) => name).join(", ")}. Ask the person, then propose those too.` : "The person confirms it there."}`;
-    const words = [`${view.flow}: ${view.title}`, view.text, choices.length && `The person can choose:\n${choices.join("\n")}\nWait for them. Don't choose for them.`, proposed, `Run ${view.run}, step ${view.step}.`];
+    const words = [already && "The person already has an open run for this. No new one was started: this is the open one, where it was left. Tell them so.", `${view.flow}: ${view.title}`, view.text, choices.length && `The person can choose:\n${choices.join("\n")}\nWait for them. Don't choose for them.`, proposed, `Run ${view.run}, step ${view.step}.`];
     return { content: [{ type: "text", text: words.filter(Boolean).join("\n\n") }], structuredContent: { view }, ...(said && said.proof !== true ? {} : { _meta: { [CODE]: code } }) };
   }
 
@@ -100,7 +100,10 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
           annotations: { readOnlyHint: false, destructiveHint: limitExceptions(definition).length > 0, idempotentHint: false, openWorldHint: tools.some(({ labels }) => labels.openWorldHint) },
           _meta: ui,
         },
-        answer(async (given, user, context) => shown((await engine.start({ flow, version, input: given, user })).id, user, context)),
+        answer(async (given, user, context) => {
+          const run = await engine.start({ flow, version, input: given, user });
+          return shown(run.id, user, context, run.already === true);
+        }),
       );
     }
 

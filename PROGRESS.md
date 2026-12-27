@@ -2,6 +2,21 @@
 
 The steps are the build order in the handover document.
 
+## 27 December 2026: one open run for one thing
+
+Found in the first try in a real AI client: asking for the same refund in a second chat made a second run.
+
+**Works, with tests**
+
+- `unique` in `flow.json` names what a run is about. The same person then has one open run for it.
+- A second start gives the open run back. A value that arrives at a later step is checked when it is proposed and when it is pressed, and the open run is named.
+- The refund and the sign-up examples use it.
+- Also from that try: a part of what a choice needs is kept, and the step tells the model how each value is written.
+
+**Not tried yet:** in a real AI client.
+
+**Left open:** it counts for one person. Whether it should count across people is not decided.
+
 ## 27 December 2026: cards with nothing to type in
 
 A rule from Milroy: no forms. A flow lives in a chat, so the values a choice needs come from the chat, and the card shows labels and values to confirm.

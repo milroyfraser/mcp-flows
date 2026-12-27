@@ -25,7 +25,7 @@ const LABELS = ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldH
 // What each part of the file can hold. Anything else is refused, so a misspelled word is
 // found here and not at run time.
 const PARTS = {
-  file: ["format", "flow", "version", "title", "description", "input", "starts", "starts_on", "owner", "start", "states", "lines"],
+  file: ["format", "flow", "version", "title", "description", "input", "starts", "starts_on", "unique", "owner", "start", "states", "lines"],
   starts_on: ["connection", "event"],
   work: ["type", "title", "tool", "takes"],
   wait: ["type", "title", "card", "takes", "time_limit", "on_timeout", "without_person"],
@@ -101,6 +101,7 @@ export function mapProblems({ manifest, tools, rules, cards }) {
   if (!isText(manifest.title)) problems.push("The flow needs a title.");
   if (!isText(manifest.description)) problems.push("The flow needs a description.");
   if (!isText(manifest.owner) || manifest.owner === "system") problems.push("The flow needs an owner: the role that helps a run that's stuck.");
+  problems.push(...uniqueProblems(manifest, cards));
   // When an event starts it, there may be no person who can.
   if (!(manifest.starts === undefined && manifest.starts_on !== undefined) && (!Array.isArray(manifest.starts) || !manifest.starts.length || !manifest.starts.every(isText))) problems.push("The flow needs a list of who can start it, or starts_on.");
   if (manifest.starts_on !== undefined) {
@@ -311,6 +312,21 @@ function canMiss({ manifest, tools, cards }, paths, id) {
 
 // `takes` says where each field of a tool or a card comes from. A list of places means the
 // first one that has a value.
+// `unique` names what a run is about, so a person has one open run for it. The names are fields
+// that arrive together: all in the flow's input, or all in one action of one card. An empty
+// list means one open run for each person.
+function uniqueProblems(manifest, cards) {
+  const { unique } = manifest;
+  if (unique === undefined) return [];
+  if (!Array.isArray(unique) || !unique.every((name) => typeof name === "string" && ID.test(name)) || new Set(unique).size !== unique.length) return ["unique must be a list of field names, each once."];
+  if (!unique.length) return [];
+  const inAll = (fields) => isObject(fields) && unique.every((name) => Object.hasOwn(fields, name));
+  const actions = Object.values(isObject(cards) ? cards : {}).flatMap((card) => Object.values(isObject(card?.actions) ? card.actions : {}));
+  // In the input, they are known at the start. An action that also has them all changes them.
+  // Outside the input it must be one action, so it is plain which choice says what the run is about.
+  return inAll(manifest.input) || actions.filter(inAll).length === 1 ? [] : [`unique: ${unique.join(", ")} must all be fields of the flow's input, or all of one action of a card.`];
+}
+
 function takesProblems(definition, id) {
   const state = definition.manifest.states[id];
   const wanted = state.type === "work" ? definition.tools[state.tool].input : state.card ? definition.cards[state.card].shows : null;
