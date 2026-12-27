@@ -14,20 +14,20 @@ writeFileSync(join(built, "index.html"), "<!doctype html><title>Chat</title>");
 writeFileSync(join(built, "secret.txt"), "not served");
 
 // A chat that only writes down what it was asked.
-const asked = { turns: [], cards: [] };
+const asked = { turns: [], views: [] };
 const chat = {
   async *turn(given) {
     asked.turns.push(given);
     yield { type: "RUN_STARTED", threadId: "t1", runId: "r1" };
     yield { type: "RUN_FINISHED", threadId: "t1", runId: "r1" };
   },
-  fromCard: async (given) => (asked.cards.push(given), given.name === "explode" ? Promise.reject(new Error("boom")) : { structuredContent: { view: { run: "r1" } } }),
+  fromView: async (given) => (asked.views.push(given), given.name === "explode" ? Promise.reject(new Error("boom")) : { structuredContent: { view: { run: "r1" } } }),
 };
 const problems = [];
 let server;
 let port;
 before(async () => {
-  server = createHttp({ chat, page: "<p>card</p>", built, onProblem: (problem) => problems.push(problem) });
+  server = createHttp({ chat, page: "<p>view</p>", built, onProblem: (problem) => problems.push(problem) });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   ({ port } = server.address());
@@ -47,9 +47,9 @@ const ask = ({ method = "GET", path = "/", host = `localhost:${port}`, type, bod
   });
 const post = (path, body, more = {}) => ask({ method: "POST", path, type: "application/json", body: typeof body === "string" ? body : JSON.stringify(body), ...more });
 
-test("it serves the page and the card's page", async () => {
+test("it serves the page and the view's page", async () => {
   assert.deepEqual(await ask(), { status: 200, text: "<!doctype html><title>Chat</title>" });
-  assert.deepEqual(await ask({ path: "/card.html" }), { status: 200, text: "<p>card</p>" });
+  assert.deepEqual(await ask({ path: "/view.html" }), { status: 200, text: "<p>view</p>" });
   assert.equal((await ask({ host: `127.0.0.1:${port}` })).status, 200);
 });
 
@@ -66,22 +66,22 @@ test("an address that is no address is refused, and the server goes on", async (
 test("a request under another name is refused, whatever it asks for", async () => {
   for (const host of ["evil.example", `evil.example:${port}`, "localhost", `localhost:${port + 1}`, `localhost.evil.example:${port}`]) {
     assert.equal((await ask({ host })).status, 403, host);
-    assert.equal((await post("/card", { name: "flows_press", arguments: {} }, { host })).status, 403, host);
+    assert.equal((await post("/view", { name: "flows_press", arguments: {} }, { host })).status, 403, host);
     assert.equal((await post("/chat", { messages: [{ role: "user", content: "Hello" }] }, { host })).status, 403, host);
   }
-  assert.deepEqual(asked, { turns: [], cards: [] }, "nothing reached the chat");
+  assert.deepEqual(asked, { turns: [], views: [] }, "nothing reached the chat");
 });
 
 test("a POST has to be JSON, of a size, and to an address that is there", async () => {
-  assert.equal((await ask({ method: "POST", path: "/card", type: "text/plain", body: "{}" })).status, 415);
-  assert.equal((await ask({ method: "POST", path: "/card", body: "{}" })).status, 415);
-  assert.equal((await post("/card", "{not json")).status, 400);
-  assert.equal((await post("/card", "null")).status, 400);
+  assert.equal((await ask({ method: "POST", path: "/view", type: "text/plain", body: "{}" })).status, 415);
+  assert.equal((await ask({ method: "POST", path: "/view", body: "{}" })).status, 415);
+  assert.equal((await post("/view", "{not json")).status, 400);
+  assert.equal((await post("/view", "null")).status, 400);
   assert.equal((await post("/chat", "7")).status, 400);
-  assert.equal((await post("/card", { name: "x".repeat(200_000) })).status, 413);
+  assert.equal((await post("/view", { name: "x".repeat(200_000) })).status, 413);
   assert.equal((await post("/elsewhere", {})).status, 404);
   assert.equal((await ask({ method: "DELETE" })).status, 405);
-  assert.deepEqual(asked, { turns: [], cards: [] });
+  assert.deepEqual(asked, { turns: [], views: [] });
   assert.deepEqual(problems, []);
 });
 
@@ -97,15 +97,15 @@ test("a chat body of the wrong shape is still a turn, with no words", async () =
   for (const body of [{}, { messages: "no" }, { messages: [null, 7] }, { messages: [{ role: "user", content: { a: 1 } }] }]) assert.equal((await post("/chat", body)).status, 200);
 });
 
-test("a card's call is passed on, and its answer comes back", async () => {
-  const { status, text } = await post("/card", { threadId: "t1", name: "flows_open", arguments: { run: "r1" } });
+test("a view's call is passed on, and its answer comes back", async () => {
+  const { status, text } = await post("/view", { threadId: "t1", name: "flows_open", arguments: { run: "r1" } });
   assert.equal(status, 200);
   assert.deepEqual(JSON.parse(text), { structuredContent: { view: { run: "r1" } } });
-  assert.deepEqual(asked.cards.at(-1), { threadId: "t1", name: "flows_open", input: { run: "r1" } });
+  assert.deepEqual(asked.views.at(-1), { threadId: "t1", name: "flows_open", input: { run: "r1" } });
 });
 
 test("something unexpected is a plain 500, and the server goes on", async () => {
-  const { status, text } = await post("/card", { name: "explode" });
+  const { status, text } = await post("/view", { name: "explode" });
   assert.deepEqual({ status, text }, { status: 500, text: "Something went wrong." });
   assert.equal(problems.length, 1);
   assert.equal((await ask()).status, 200);
