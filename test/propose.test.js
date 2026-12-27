@@ -1,4 +1,4 @@
-// A card has no boxes to type in. What a choice needs comes from the chat: the AI client
+// A view has no boxes to type in. What a choice needs comes from the chat: the AI client
 // proposes the values, the step shows them, and only a person's press sends them.
 
 import assert from "node:assert/strict";
@@ -47,7 +47,7 @@ test("a proposal is for one step, and is gone once the run moves", async () => {
   assert.equal(moved.state, "review");
   assert.equal(draft(), null);
   assert.equal(engine.run(run.id).draft, null);
-  assert.throws(() => engine.propose({ run: run.id, step: run.step, action: "change", data: { amount: eur(7000) }, user: manager }), { code: "outdated_card" });
+  assert.throws(() => engine.propose({ run: run.id, step: run.step, action: "change", data: { amount: eur(7000) }, user: manager }), { code: "outdated_view" });
 });
 
 test("only values that fit a choice this person has can be proposed", async () => {
@@ -58,7 +58,7 @@ test("only values that fit a choice this person has can be proposed", async () =
   assert.throws(propose("reject", { reason: 5 }), { code: "bad_data" });
   assert.throws(propose("change", { amount: eur(1), more: 1 }), { code: "bad_data" });
   assert.throws(propose("vanish", {}), { code: "no_action" });
-  // Approving asks for nothing, so there is nothing to propose: it is pressed on the card.
+  // Approving asks for nothing, so there is nothing to propose: it is pressed on the view.
   assert.throws(propose("approve", {}), { code: "nothing_to_propose" });
   // The clerk started the run, but the choice is the manager's.
   assert.throws(propose("change", { amount: eur(1) }, clerk), { code: "not_allowed" });
@@ -66,7 +66,7 @@ test("only values that fit a choice this person has can be proposed", async () =
   assert.equal(draft(), null);
 });
 
-test("a value that isn't given stays as the card shows it", async (t) => {
+test("a value that isn't given stays as the view shows it", async (t) => {
   const folder = mkdtempSync(join(tmpdir(), "flows-"));
   t.after(() => rmSync(folder, { recursive: true }));
   const post = await loadFlow(`${import.meta.dirname}/../flows/publish-post`);
@@ -78,7 +78,7 @@ test("a value that isn't given stays as the card shows it", async (t) => {
   engine.propose({ run: run.id, step: run.step, action: "save_changes", data: { title: "Hello there" }, user: author });
   const values = () => Object.fromEntries(engine.show(run.id, author).view.draft.fields.map(({ name, value }) => [name, value]));
   assert.deepEqual(values(), { ...input, title: "Hello there" });
-  // A second proposal for the same choice adds to the first: the card was showing the new title.
+  // A second proposal for the same choice adds to the first: the view was showing the new title.
   engine.propose({ run: run.id, step: run.step, action: "save_changes", data: { summary: "Shorter." }, user: author });
   assert.deepEqual(values(), { ...input, title: "Hello there", summary: "Shorter." });
 });
