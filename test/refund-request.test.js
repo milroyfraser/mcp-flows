@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fakeOrders } from "../connections/fake-orders.js";
 import { fakePayments } from "../connections/fake-payments.js";
-import { createEngine, defineFlow, handedLimits, limitExceptions, loadFlow, openStore } from "../src/index.js";
+import { createEngine, createMcp, createWeb, defineFlow, handedLimits, limitExceptions, loadFlow, openStore } from "../src/index.js";
 import { pretendOllama } from "./tools/pretend-ollama.js";
 
 const flow = await loadFlow(`${import.meta.dirname}/../flows/refund-request`);
@@ -65,7 +65,7 @@ test("every other reason goes to the manager, who approves or rejects", async (t
   assert.equal(run.state, "review");
   assert.deepEqual([value(run, "order_id"), value(run, "amount"), value(run, "reason"), value(run, "kind")], ["1004", eur(2000), "I don't like it.", "changed mind"]);
   await assert.rejects(press(run, "approve", {}, clerk), { code: "not_allowed" });
-  await assert.rejects(engine.act({ run: run.id, step: run.step, action: "approve", user: manager }), { code: "needs_card" });
+  await assert.rejects(engine.act({ run: run.id, step: run.step, action: "approve", user: manager }), { code: "needs_view" });
   assert.deepEqual(paid(), []);
   assert.equal((await press(run, "approve")).state, "done");
   assert.deepEqual(paid(), [["1004", eur(2000)]]);
@@ -113,10 +113,10 @@ test("a fooled model can't get past the limit, and one that makes something up g
   assert.deepEqual(paid(), []);
 });
 
-test("the request itself needs the card, because it can lead to a payment", async (t) => {
+test("the request itself needs the view, because it can lead to a payment", async (t) => {
   const { engine, begin, paid } = await setUp(t);
   const run = await begin();
-  await assert.rejects(engine.act({ run: run.id, step: run.step, action: "send", data: { order_id: "1004", amount: eur(100), reason: "Broken." }, user: clerk }), { code: "needs_card" });
+  await assert.rejects(engine.act({ run: run.id, step: run.step, action: "send", data: { order_id: "1004", amount: eur(100), reason: "Broken." }, user: clerk }), { code: "needs_view" });
   assert.deepEqual(paid(), []);
 });
 
@@ -247,12 +247,12 @@ test("the last correction counts, and going back to the model's answer leaves no
   assert.deepEqual(engine.candidates.list(support), []);
 });
 
-test("a value the card showed already is no correction, also when the model has read again", async (t) => {
+test("a value the view showed already is no correction, also when the model has read again", async (t) => {
   const { always, ...rules } = flow.rules;
-  const { approval } = flow.cards;
+  const { approval } = flow.views;
   const manifest = structuredClone(flow.manifest);
   manifest.lines.push({ from: "review", to: "sort_reason", who: "refunds:approve", action: "read_again" });
-  const twice = defineFlow(manifest, { tools: flow.tools, rules, cards: { ...flow.cards, approval: { ...approval, actions: { ...approval.actions, read_again: {} } } } });
+  const twice = defineFlow(manifest, { tools: flow.tools, rules, views: { ...flow.views, approval: { ...approval, actions: { ...approval.actions, read_again: {} } } } });
   const { world, engine, ask, press, value } = await setUp(t, "other", twice);
   const corrected = await press(await ask("1004", eur(9000)), "correct", { kind: "damaged" });
   world.answer = "wrong item";
@@ -262,4 +262,198 @@ test("a value the card showed already is no correction, also when the model has 
   assert.equal(engine.candidates.list(support).length, 1);
   await press(kept, "correct", { kind: "changed mind" });
   assert.deepEqual(engine.candidates.list(support).map(({ given, answer }) => [given.kind, answer.kind]), [["other", "damaged"], ["wrong item", "changed mind"]]);
+});
+
+/* ---------- Going back: the approver sends a request back ---------- */
+
+const shownTo = (engine, run, user) => Object.fromEntries(engine.show(run.id, user).view.fields.filter(({ value }) => value !== undefined).map(({ name, value }) => [name, value]));
+
+test("the approver sends a request back with a note, and the asker changes only what is wrong", async (t) => {
+  const { world, engine, ask, press, value, paid } = await setUp(t, "other");
+  let run = await ask("1005", eur(89900), "The handle was broken.");
+  assert.equal(run.state, "review");
+  // The manager corrects the kind first, so the first round leaves something behind.
+  run = await press(run, "correct", { kind: "damaged" });
+  run = await press(run, "send_back", { note: "Only the handle was broken. Ask for its price." });
+  assert.equal(run.state, "request");
+  assert.deepEqual(paid(), []);
+
+  // The asker sees that it was sent back, the note, and what they asked before.
+  const { view } = engine.show(run.id, clerk);
+  assert.deepEqual([view.group, view.title], ["for_you", "What should be refunded?"]);
+  assert.deepEqual(shownTo(engine, run, clerk), { sent_back: "Only the handle was broken. Ask for its price.", order_id: "1005", amount: eur(89900), reason: "The handle was broken." });
+  assert.equal(view.fields[0].label, "Sent back");
+  assert.match(view.text, /^This request was sent back: Only the handle was broken\. Ask for its price\.\nAsked before: 899\.00 EUR for order 1005\./);
+  // Nothing is missing, so the choice only changes what is there.
+  assert.deepEqual(view.actions.find(({ name }) => name === "send").needs, []);
+
+  // "Make it 25 euro": one value is proposed, and the rest is taken over from what is shown.
+  engine.propose({ run: run.id, step: run.step, action: "send", data: { amount: eur(2500) }, user: clerk });
+  const { draft } = engine.show(run.id, clerk).view;
+  assert.deepEqual([draft.fields.map(({ name, value: given }) => [name, given]), draft.missing], [[["order_id", "1005"], ["amount", eur(2500)], ["reason", "The handle was broken."]], []]);
+
+  // The second round reads nothing from the first: the model reads the reason again, and the
+  // manager's correction of the old answer is gone.
+  world.answer = "changed mind";
+  run = await press(run, "send", Object.fromEntries(draft.fields.map(({ name, value: given }) => [name, given])), clerk);
+  assert.equal(run.state, "review");
+  assert.deepEqual([value(run, "amount"), value(run, "kind")], [eur(2500), "changed mind"]);
+  assert.equal(engine.run(run.id).data.review, undefined);
+  assert.equal(engine.run(run.id).data.sent_back, undefined);
+
+  run = await press(run, "approve");
+  assert.equal(run.state, "done");
+  assert.deepEqual(paid(), [["1005", eur(2500)]]);
+});
+
+test("a request can be sent back with no note, also as plain text, and an old note doesn't stay", async (t) => {
+  const { engine, ask, press } = await setUp(t, "other");
+  let run = await press(await ask("1004", eur(12900)), "send_back", { note: "Which item was it?" });
+  assert.equal(shownTo(engine, run, clerk).sent_back, "Which item was it?");
+  run = await press(run, "send", { order_id: "1004", amount: eur(12900), reason: "The lamp was broken." }, clerk);
+  assert.equal(run.state, "review");
+
+  // The web page has no chat, so there the choice carries no values. It leads to nothing that
+  // can't be undone, so it needs no press on a view either.
+  const choice = engine.show(run.id, manager).view.actions.find(({ name }) => name === "send_back");
+  assert.deepEqual([choice.label, choice.final, choice.needs, choice.fields.map(({ label, type }) => [label, type])], ["Send back", false, [], [["What to change", "string?"]]]);
+  run = await engine.act({ run: run.id, step: run.step, action: "send_back", user: manager });
+  assert.equal(run.state, "request");
+  assert.equal(shownTo(engine, run, clerk).sent_back, "Change what is wrong, and ask again.");
+  assert.match(engine.show(run.id, clerk).view.text, /^This request was sent back: Change what is wrong, and ask again\./);
+  // Only the approver may send back.
+  run = await press(run, "send", { order_id: "1004", amount: eur(12900), reason: "The lamp was broken." }, clerk);
+  await assert.rejects(press(run, "send_back", {}, clerk), { code: "not_allowed" });
+});
+
+test("after a request was sent back, the newest look at the order counts", async (t) => {
+  // In the first round another refund comes in between the look-up and the payment, so the
+  // small payment isn't made and says what it found. In the second round there is no such refund.
+  let between = true;
+  const { world, engine, ask, press, value, paid } = await setUp(t, "damaged", flow, (payments) => {
+    let looks = 0;
+    return { ...payments, refundsOf: (order) => (between && ++looks > 1 ? [eur(4500)] : payments.refundsOf(order)) };
+  });
+  let run = await ask("1003", eur(1000));
+  assert.equal(run.state, "review");
+  assert.deepEqual(value(run, "refunded"), eur(4500));
+
+  run = await press(run, "send_back");
+  between = false;
+  world.answer = "changed mind";
+  run = await press(run, "send", { order_id: "1003", amount: eur(1000), reason: "I don't need it." }, clerk);
+  assert.equal(run.state, "review");
+  // What the small payment found in the first round is forgotten.
+  assert.deepEqual(value(run, "refunded"), eur(0));
+  assert.equal(engine.run(run.id).data.pay_small, undefined);
+  assert.equal((await press(run, "approve")).state, "done");
+  assert.deepEqual(paid(), [["1003", eur(1000)]]);
+});
+
+test("a sent-back run is still the one open run for its order, and going back and forth has an end", async (t) => {
+  const { engine, press } = await setUp(t, "other");
+  const asker = { ...clerk, id: "cy" };
+  const start = () => engine.start({ flow: "refund.request", version: "1.0.0", input: { order_id: "1004" }, user: asker });
+  let run = await start();
+  const send = (now) => press(now, "send", { order_id: "1004", amount: eur(12900), reason: "Not sure." }, asker);
+  run = await press(await send(run), "send_back");
+  // Asking for the same order again opens this run, where it was left.
+  const again = await start();
+  assert.deepEqual([again.id, again.already, again.state], [run.id, true, "request"]);
+
+  // The visits limit stops a run that only goes round.
+  while (run.state === "request") run = await press(await send(run), "send_back");
+  assert.equal(run.state, "needs_person");
+  assert.match(run.problem, /The run entered \w+ more than 20 times\./);
+});
+
+// What the web page's server tells one person about a run.
+const webFor = (engine) => {
+  const web = createWeb({ engine });
+  return async (run, who) => JSON.parse((await web({ method: "GET", path: `/runs/${run.id}`, user: who })).text);
+};
+
+test("a handover ends when the request it was given for is sent back and asked again", async (t) => {
+  const { engine, begin, press, paid } = await setUp(t, "changed mind", flow, undefined, "hand_over");
+  // 800 euro is not small, so the run still waits for the manager after they handed it over.
+  const asker = { ...clerk, id: "clerk-1" };
+  let run = await press(await begin(), "send", { order_id: "1005", amount: eur(80000), reason: "changed mind" }, asker);
+  run = await engine.handOver({ run: run.id, step: run.step, code: engine.show(run.id, manager).code, user: manager });
+  assert.equal(run.state, "review");
+  assert.equal(engine.show(run.id, manager).view.handed_over, true);
+  run = await press(run, "send_back");
+  assert.equal(run.state, "request");
+  // The handover is still there: nothing was forgotten yet, and nothing new was asked.
+  assert.equal(engine.run(run.id).handed_by, "ben");
+
+  // Now something the manager never saw: another order, and small enough to go through by itself.
+  run = await press(run, "send", { order_id: "1004", amount: eur(4900), reason: "I just don't like it" }, asker);
+  assert.equal(run.state, "review");
+  assert.deepEqual(paid(), []);
+  assert.deepEqual([run.handed_by, run.handed_permissions], [null, null]);
+  const { view } = engine.show(run.id, manager);
+  assert.equal(view.handed_over, false);
+  // The manager may hand over again, now that they see the new request.
+  assert.ok(view.actions.some(({ name }) => name === "hand_over"));
+
+  // The history says what was forgotten, and that the handover ended with it.
+  const move = engine.history(run.id).findLast(({ kind, from_state }) => kind === "move" && from_state === "request");
+  assert.deepEqual(move.input, { forgot: ["sent_back", "review", "pay_small"], handover_ended: true });
+  const opened = webFor(engine);
+  const told = (await opened(run, manager)).history.find(({ id }) => id === move.id).text;
+  assert.equal(told, 'Went to "Look up the order". What "Send it back", "Approve this refund?", "Pay it back" gave before no longer counts. The run no longer goes on without a person: the handover covered what was forgotten.');
+  // The asker doesn't see the steps, so they read no step's title here either.
+  const forAsker = (await opened(run, asker)).history.map(({ text }) => text);
+  assert.ok(forAsker.includes('Went to "Look up the order". What earlier steps gave before no longer counts. The run no longer goes on without a person: the handover covered what was forgotten.'));
+  assert.ok(forAsker.includes("Went on to wait for someone who may approve a refund."));
+  assert.ok(!forAsker.some((text) => text.includes("Approve this refund?")));
+
+  // Handed over again, it approves by itself: this time the manager saw what it covers.
+  run = await engine.handOver({ run: run.id, step: run.step, code: engine.show(run.id, manager).code, user: manager });
+  assert.equal(run.state, "done");
+  assert.deepEqual(paid(), [["1004", eur(4900)]]);
+});
+
+test("a handover given before the request stays when the first request comes in", async (t) => {
+  const { engine, begin, press, paid } = await setUp(t, "changed mind", flow, undefined, "hand_over");
+  // Whoever owns the flow and may approve hands the run over while it still waits for the request.
+  const both = { id: "kim", permissions: ["refunds:support", "refunds:approve"] };
+  let run = await begin();
+  run = await engine.handOver({ run: run.id, step: run.step, code: engine.show(run.id, both).code, user: both });
+  run = await press(run, "send", { order_id: "1004", amount: eur(4900), reason: "I don't need it." }, clerk);
+  assert.equal(run.state, "done");
+  assert.deepEqual(paid(), [["1004", eur(4900)]]);
+});
+
+test("someone the run doesn't wait for gets the flow's title where the step's title was, at every door", async (t) => {
+  const { engine, begin, press } = await setUp(t, "changed mind");
+  const asker = { ...clerk, id: "clerk-1" };
+  const run = await press(await begin(), "send", { order_id: "1005", amount: eur(80000), reason: "changed mind" }, asker);
+  assert.equal(engine.show(run.id, manager).view.title, "Approve this refund?");
+  for (const who of [asker, support]) {
+    const { view } = engine.show(run.id, who);
+    assert.equal(view.title, view.flow);
+    assert.ok(!JSON.stringify(view).includes("Approve this refund?"));
+  }
+  const web = createWeb({ engine });
+  const list = JSON.parse((await web({ method: "GET", path: "/runs", user: asker })).text);
+  assert.ok(!JSON.stringify(list).includes("Approve this refund?"));
+  assert.ok(!JSON.stringify(await webFor(engine)(run, asker)).includes("Approve this refund?"));
+  // A step that only works is no question to anyone, and an end is told as it is.
+  const done = await press(run, "approve");
+  assert.equal(engine.show(done.id, asker).view.title, "Refunded");
+});
+
+test("the model is told which fields have a value, and which may only be given", async (t) => {
+  const { engine, ask } = await setUp(t, "changed mind");
+  const run = await ask("1005", eur(80000));
+  const mcp = createMcp({ engine, page: "<p>view</p>", userOf: () => manager });
+  const response = await mcp.fetch(new Request("http://localhost/mcp", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "flows_open", arguments: { run: run.id } } }) }));
+  const body = await response.text();
+  const [{ text }] = JSON.parse(/^data: (.*)$/m.exec(body)?.[1] ?? body).result.content;
+  // No note was given yet, so the model isn't told that there is one.
+  assert.match(text, /- send_back: Send back \(can take note: string, may be left out, with flows_propose\)/);
+  assert.doesNotMatch(text, /already has note/);
+  const sendBack = engine.show(run.id, manager).view.actions.find(({ name }) => name === "send_back");
+  assert.deepEqual([sendBack.needs, sendBack.has], [[], []]);
 });
