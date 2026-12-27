@@ -253,7 +253,11 @@ Each run is marked with its `group`:
 | `acted` | is one the person made a choice on: an action, "try again" or a cancel |
 | `watching` | is another run of a flow whose owner permission the person holds |
 
-A run has the first group that fits. A person sees a step's data only while the run waits for them. The person who started a run, and anyone who made a choice on it, sees how it ended. What went in and out of each step along the way is for the person who started it.
+A run has the first group that fits. A person sees a step's data only while the run waits for them. The person who started a run, and anyone who made a choice on it, sees how it ended.
+
+What went in and out of each step along the way is for the person the run waits for, and for the person who started it once it has ended. Someone who made a choice at a step of theirs keeps what they saw then: every line of the history up to that choice. What came after it was never shown to them, so they get those lines without what went in and out, and without another person's question. A cancel is no such choice. The owner of a flow who only watches a run gets no step's data.
+
+Each run in the list also has `about`: the fields the flow names as what a run is about, as `[{ "name": "order_id", "label": "Order", "value": "1004" }]`. A step has it too. It is empty when the flow names nothing, when a value isn't there yet, and for a person who neither started the run, nor is waited for, nor made a choice at a step of theirs. A client SHOULD show it in a list, so two runs of one flow can be told apart. A model SHOULD open only the run the person asked about.
 
 The engine has both, and has them as tools too (see [The tool form](#the-tool-form-for-a-client-without-the-extension)). Its lists of runs hold these groups, as decided in Q7.
 
