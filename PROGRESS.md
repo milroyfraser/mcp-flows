@@ -2,6 +2,23 @@
 
 The steps are the build order in the handover document.
 
+## 27 December 2026: what the second review found
+
+**Works, with tests**
+
+- A handover also ends when a line forgets a marked step the run has been at since the handover. So one given before the first request has one round, and a request that is sent again waits for a person.
+- Only the person a run waits for can hand it over, once the run has been at a marked step. Before that, someone with a part in the run still can.
+- The web history names a step that waits for nobody by its title.
+- What a run is about has the same label before and after the first choice. Someone who made a choice reads it only as it was when they chose.
+
+## 27 December 2026: three things from a test with two people
+
+**Works, with tests**
+
+- The lists of runs say what a run is about, where its flow has `unique`: "Ask for a refund, order 1004". It is in `flows_runs`, in `flows/runs/list` as `about`, and on the web page. The person who started the run reads it, the person it waits for, and anyone who made a choice at a step of theirs.
+- The model is told that a view is the answer, also to "what is happening?": one line on where the run stands and what the person can do next, and no value the view shows.
+- Someone who made a choice at a step of theirs keeps the history they saw then, with what went in and out, up to that choice. Lines after it stay without details.
+
 ## 27 December 2026: what the review of going back found
 
 **Works, with tests**

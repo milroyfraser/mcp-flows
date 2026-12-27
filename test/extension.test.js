@@ -144,6 +144,8 @@ test("a person lists their runs by group", async () => {
   assert.deepEqual(await list(operator), [[small, "watching", "ended", []], [first, "watching", "waiting", ["refunds:approve"]]]);
   assert.deepEqual(await list(other), []);
   const whole = await ask(manager, "flows/runs/list");
+  // This flow names nothing that a run is about, so the list says nothing of it.
+  assert.deepEqual(whole.runs[0].about, []);
   assert.deepEqual([whole.more, whole.runs[0].startedBy, whole.runs[0].flow, whole.runs[0].title], [0, "cy", "Refund", "Approve the refund"]);
   assert.equal((await ask(clerk, "flows/runs/list", { group: "all" })).error.code, -32602);
 

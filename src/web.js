@@ -80,9 +80,9 @@ export function createWeb({ engine, onProblem = () => {} }) {
     const base = { id, group, started_by, started_at, changed_at, ended_at };
     try {
       const { view } = engine.show(id, user);
-      return { ...base, flow: view.flow, title: view.title, status: view.status, waits_for: view.waits_for, waits_for_words: view.waits_for_words };
+      return { ...base, flow: view.flow, title: view.title, status: view.status, about: view.about, waits_for: view.waits_for, waits_for_words: view.waits_for_words };
     } catch {
-      return { ...base, flow: run.flow, title: "Its flow version isn't loaded", status: "unknown", waits_for: [], waits_for_words: [] };
+      return { ...base, flow: run.flow, title: "Its flow version isn't loaded", status: "unknown", about: [], waits_for: [], waits_for_words: [] };
     }
   }
 
@@ -100,14 +100,17 @@ export function createWeb({ engine, onProblem = () => {} }) {
     const placeOf = (full) => (state) => {
       const { type } = own(states, state) ?? {};
       const whos = [...new Set(definition?.manifest.lines.filter((line) => line.from === state && line.action !== undefined).map(({ who }) => who) ?? [])];
-      if (full || type !== "wait" || whos.some((permission) => user.permissions.includes(permission))) return `to "${titleOf(state)}"`;
+      // A step that waits for nobody, only for its time, is nobody's question.
+      if (full || type !== "wait" || !whos.length || whos.some((permission) => user.permissions.includes(permission))) return `to "${titleOf(state)}"`;
       return `on to wait for someone who may ${whos.map((permission) => definition.manifest.permissions[permission]).join(" or ")}`;
     };
     // The steps a move forgot, by their titles. Someone who doesn't see the steps reads only that there were some.
     const namesOf = (full) => (steps) => (full ? steps.map((step) => `"${titleOf(step)}"`).join(", ") : "earlier steps");
     // What went in and out of each step is for the people who see the step itself.
-    const historyFor = (full) =>
+    // `seen` is the last line this person saw in full when they made a choice. See `seen_to`.
+    const historyFor = (all, seen = null) =>
       engine.history(id).map((entry) => {
+        const full = all || (seen !== null && entry.id <= seen);
         const { id: number, at, kind, input, output, model, cost, ms } = entry;
         // What went wrong can quote what a tool was given, so it's part of the step.
         const line = { id: number, at, kind, text: !full && entry.problem ? "Something went wrong at this step." : lineOf(entry, placeOf(full), labelOf, namesOf(full)) };
@@ -115,8 +118,8 @@ export function createWeb({ engine, onProblem = () => {} }) {
       });
     try {
       const shown = engine.show(id, user);
-      const { detailed, ...rest } = shown;
-      return { ...rest, history: historyFor(detailed) };
+      const { detailed, seen_to: seen, ...rest } = shown;
+      return { ...rest, history: historyFor(detailed, seen) };
     } catch (error) {
       if (error instanceof Refusal && error.code === "version_missing") return { view: null, message: error.message, history: historyFor(false) };
       throw error;

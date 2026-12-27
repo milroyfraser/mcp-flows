@@ -253,7 +253,11 @@ Each run is marked with its `group`:
 | `acted` | is one the person made a choice on: an action, "try again" or a cancel |
 | `watching` | is another run of a flow whose owner permission the person holds |
 
-A run has the first group that fits. A person sees a step's data only while the run waits for them. The person who started a run, and anyone who made a choice on it, sees how it ended. What went in and out of each step along the way is for the person who started it.
+A run has the first group that fits. A person sees a step's data only while the run waits for them. The person who started a run, and anyone who made a choice on it, sees how it ended.
+
+What went in and out of each step along the way is for the person the run waits for, and for the person who started it once it has ended. Someone who made a choice at a step of theirs keeps what they saw then: every line of the history up to that choice. What came after it was never shown to them, so they get those lines without what went in and out, and without another person's question. A cancel is no such choice. The owner of a flow who only watches a run gets no step's data.
+
+Each run in the list also has `about`: the fields the flow names as what a run is about, as `[{ "name": "order_id", "label": "Order", "value": "1004" }]`. A step has it too. It is empty when the flow names nothing, when a value isn't there yet, and for a person who neither started the run, nor is waited for, nor made a choice at a step of theirs. A client SHOULD show it in a list, so two runs of one flow can be told apart. A model SHOULD open only the run the person asked about.
 
 The engine has both, and has them as tools too (see [The tool form](#the-tool-form-for-a-client-without-the-extension)). Its lists of runs hold these groups, as decided in Q7.
 
@@ -300,7 +304,7 @@ The engine has both, and has them as tools too (see [The tool form](#the-tool-fo
 - Three actions exist outside the map. `cancel` is there for the person who started the run and for the owner, while the run is open. `try_again` is there for the owner when the run is in `needs_person`. `hand_over` lets the run go on without a person at the steps its map marks for that (Q9). It is always final, and it is there only where the server's level allows it, for a person who holds the permission of every marked choice. A view's own action of the same name comes first.
 - `handedOver` says whether the run was handed over, and the server's level still lets it go on by itself.
 - A marked step may carry a rule of its own. The run makes the marked choice only when that rule and the rule on the choice's line both say yes. A person's own choice does not go by the mark's rule. What is final does not go by it either, because it may say yes later. The step's data records that the choice was made with nobody there, so what follows can check more.
-- A handover covers what the person saw. It ends when the run takes a line that `forgets` the state the run was at when it was handed over. The history says so, and the run can be handed over again. Another person's action on the run does not end it.
+- A handover covers what the person saw. It ends when the run takes a line that `forgets` the state the run was at when it was handed over, or a marked state the run has been at since. The history says so, and the run can be handed over again. Only the person a run waits for can hand it over, except before the run has come to a marked state for the first time: then anyone with a part in it who holds the permissions can. The server refuses any other `hand_over`. Another person's action on the run does not end it.
 - A handover holds the permissions the person had when they handed over. Only the choices of those permissions are made. It is not checked again when that person's permissions change later: the handover is a decision they made then, and it is in the history.
 - `text` says the same as the fields, in words. It is for the model, and for a client that can't draw a step.
 

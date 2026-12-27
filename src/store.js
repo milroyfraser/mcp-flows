@@ -228,6 +228,8 @@ export function openStore({ path = ":memory:", environment, now = Date.now }) {
     openBy: (flow, person) => db.prepare("SELECT * FROM runs WHERE flow = ? AND started_by = ? AND ended_at IS NULL ORDER BY started_at, rowid").all(flow, person).map(read),
     runs: () => db.prepare("SELECT * FROM runs ORDER BY started_at DESC, rowid DESC").all().map(read),
     history: (id) => db.prepare("SELECT * FROM history WHERE run = ? ORDER BY id").all(id).map(read),
+    // The choices one person made on a run, oldest first.
+    actionsBy: (run, who) => db.prepare("SELECT id, from_state, name FROM history WHERE run = ? AND who = ? AND kind = 'action' ORDER BY id").all(run, who),
     // Whether this person made a choice on the run: an action, "try again", or a cancel.
     acted: (run, who) => Boolean(db.prepare("SELECT 1 FROM history WHERE run = ? AND who = ? AND (kind = 'action' OR (kind = 'move' AND name = 'cancel')) LIMIT 1").get(run, who)),
     // The last time a state's tool gave an answer.
