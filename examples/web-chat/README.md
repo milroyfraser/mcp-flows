@@ -50,7 +50,7 @@ Type this in the chat:
 Refund order 1004: 129 euro. It arrived broken.
 ```
 
-1. The model starts the flow `refund.request` and proposes the three values with `flows_propose`.
+1. The model starts the flow `refund.request` and passes the three values in the same call, so there is one view. Values that come later go with `flows_propose`.
 2. The view shows them: Order, Amount, and Why. Press **Ask for this refund** twice, or hold it. It can't be undone, so one tap isn't enough.
 3. The run looks up the order and reads the reason. Then the view asks: Approve this refund?
 4. To change a value, say it: "The kind of reason should be: wrong item". The view shows the new value, and **Save the kind** confirms it.

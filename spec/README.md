@@ -29,7 +29,7 @@ Today a server that wants a fixed path has three choices, and none is enough:
 A flow gives four things that tools alone don't:
 
 - **The server owns the path.** The map is fixed and published. The model can't skip a step or add one. Fixed map, dynamic path: each run may branch, loop or go back, but only along lines that were drawn and tested first.
-- **The map says who.** Each line names a permission or `system`. The server checks the permission on every call.
+- **The map says who.** A person's line names the permission it needs, and a line with no action is the server's own. The server checks the permission on every call.
 - **A person's yes is a step, not a habit.** The map is refused unless a person stands right before anything that can't be undone, or the publisher declared a limit.
 - **A final choice only counts from a real screen.** A choice that can lead to something that can't be undone needs a proof that only the step's own screen holds. A model's text is never enough.
 
