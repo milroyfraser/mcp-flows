@@ -1,6 +1,6 @@
 // Sign up for a plan. There's no prompt in it: the customer chooses, and code does the sums.
 //
-// Nothing here takes money. The customer pays on the payment company's own page, so a card
+// Nothing here takes money. The customer pays on the payment company's own page, so a view
 // number never comes near this flow. And "I've paid" is only a reason to go and look.
 
 // Made-up prices, before tax, in cents.
@@ -112,7 +112,7 @@ export const rules = {
   paidBeforeClosing: ({ close_checkout }) => close_checkout.status === "paid",
 };
 
-export const cards = {
+export const views = {
   plan: {
     shows: { prices: "text" },
     actions: { choose: { plan: choice.plan } },

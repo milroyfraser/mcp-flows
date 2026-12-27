@@ -1,4 +1,4 @@
-/* Quiet, and close to the card's own colours, so the card looks at home in the chat. */
+/* Quiet, and close to the view's own colours, so the view looks at home in the chat. */
 :root {
   color-scheme: light dark;
   --ink: light-dark(#151e2f, #f5efe9);
@@ -32,8 +32,8 @@ article p { margin: 0; }
 .tool { font-size: 13px; color: var(--muted); }
 .tool.error { color: var(--alert); }
 .alert { color: var(--alert); }
-/* The card says how tall it is inside, so the border comes on top of that. */
-.card { box-sizing: content-box; display: block; width: calc(100% - 2px); border: 1px solid var(--soft-line); border-radius: 12px; background: var(--paper); }
+/* The view says how tall it is inside, so the border comes on top of that. */
+.view { box-sizing: content-box; display: block; width: calc(100% - 2px); border: 1px solid var(--soft-line); border-radius: 12px; background: var(--paper); }
 
 .empty { margin: auto 0; color: var(--muted); }
 .empty button { padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; font: inherit; color: var(--ink); background: var(--paper); cursor: pointer; }
