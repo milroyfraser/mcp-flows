@@ -100,7 +100,7 @@ Three things to know:
 - **A second round should not read the first.** `forgets` on a line names the steps whose results are over once the run takes that line. Name every step whose result belongs to the round that ends there. Above, a request that is sent again drops the approver's note, the approver's own changes, and what the small payment found.
 - **The check follows the lines.** A forgotten step has no value until the run has passed it again. A step that can be reached in between, and reads that value, needs a second place in `takes`, or a type that may be left out. The check refuses the flow otherwise.
 - **The history says what was forgotten.** The move's line names the steps.
-- **A handover may end there.** When a line forgets the step a run was at when it was handed over, or a marked step it has been at since, the handover is over. See [Handing over](04-asking-a-person.md#handing-over).
+
 - **Only a line forgets.** A time limit's `on_timeout` can't. Where time running out should start a new round, let `on_timeout` lead to a `work` step, and put `forgets` on the line after it.
 - **A loop has an end.** A run that enters the same step more than 20 times stops and goes to `needs_person`.
 
