@@ -394,3 +394,20 @@ test("a choice named like something every object has gets its own words, not tha
   assert.ok(pressed.history.some(({ text }) => text === 'ana chose "Constructor", on the view.'));
   assert.ok(pressed.history.every(({ text }) => typeof text === "string"));
 });
+
+test("a step that waits for nobody is told by its title to everyone", async () => {
+  const connections = { database: { find: () => ({ known: true }) }, payments: { refund: () => ({ refund_id: "r-1" }) } };
+  const engine = createEngine({ store: openStore({ environment: "sandbox" }), flows: [refund], environment: { name: "sandbox", connections } });
+  const web = createWeb({ engine });
+  const ask = async (who, method, path, body) => JSON.parse((await web({ method, path, body: body && JSON.stringify(body), user: who })).text);
+  const clerk = { id: "cy", permissions: ["refunds:request"] };
+  const manager = { id: "ben", permissions: ["refunds:approve"] };
+  const { view } = await ask(clerk, "POST", "/flows/test.refund", { input: { order_id: "o-1", amount: { cents: 9000, currency: "EUR" } } });
+  const opened = await ask(manager, "GET", `/runs/${view.run}`);
+  await ask(manager, "POST", `/runs/${view.run}`, { step: opened.view.step, action: "later", code: opened.code });
+  // The clerk doesn't see the steps. This one only waits for its time, so there is nobody to name.
+  const { history } = await ask(clerk, "GET", `/runs/${view.run}`);
+  assert.equal(history.at(-1).text, 'Went to "Wait a day".');
+  assert.ok(!history.some(({ text }) => text.includes("who may .")));
+  assert.ok(history.some(({ text }) => text === "Went on to wait for someone who may approve a refund."));
+});
