@@ -97,6 +97,35 @@ test("a rule still has the last word on a run that was handed over", async () =>
   assert.equal(changed.state, "done");
 });
 
+test("a handover lets a marked step pass once, so a change by someone else ends it", async () => {
+  const { engine, start, handOver } = setUp();
+  const other = { id: "bo", permissions: ["refunds:approve"] };
+  // 500 euro waits. Another manager brings it under the limit: ben never saw that amount.
+  const run = await start(50000);
+  const waiting = await handOver(run);
+  assert.equal(waiting.handed_note, engine.history(run.id).find(({ name }) => name === "hand_over").id);
+  const changed = await engine.act({ run: run.id, step: waiting.step, action: "change", data: { amount: eur(15000) }, code: engine.show(run.id, other).code, user: other });
+  assert.deepEqual([changed.state, changed.handed_by, changed.handed_note], ["review", null, null]);
+  assert.equal(engine.history(run.id).findLast(({ kind }) => kind === "move").input.handover_ended, true);
+  // ben sees the new amount, and may hand it over again.
+  assert.equal((await handOver(changed)).state, "done");
+
+});
+
+test("a run that was handed over before the line was kept on it asks a person at its next marked step", async () => {
+  const { engine, store, start, handOver } = setUp();
+  const waiting = await handOver(await start(50000));
+  // As a database from before has it: handed over, with no line named.
+  store.change(waiting.id, waiting.step, { handed_note: null });
+  const changed = await engine.act({ run: waiting.id, step: waiting.step, action: "change", data: { amount: eur(15000) }, code: engine.show(waiting.id, manager).code, user: manager });
+  assert.equal(changed.state, "done");
+  const other = { id: "bo", permissions: ["refunds:approve"] };
+  const again = await handOver(await start(50000));
+  store.change(again.id, again.step, { handed_note: null });
+  const byOther = await engine.act({ run: again.id, step: again.step, action: "change", data: { amount: eur(15000) }, code: engine.show(again.id, other).code, user: other });
+  assert.deepEqual([byOther.state, byOther.handed_by], ["review", null]);
+});
+
 // The mark with a rule of its own: the manager may approve any amount by hand, and the run
 // approves by itself only under 200 euro.
 const withWhen = (when = "isModest", small = ({ input, review }) => (review?.amount ?? input.amount).cents < 20000) => {
@@ -217,7 +246,7 @@ test("only the choices of the permissions that were given away are made", async 
   const manifest = structuredClone(marked().manifest);
   manifest.permissions["refunds:approve_any"] = "approve a refund of any size";
   manifest.states.review.without_person = { action: "approve", when: "mayGoOn" };
-  manifest.lines.splice(manifest.lines.findIndex(({ action }) => action === "approve") + 1, 0, { from: "review", to: "pay_out", who: "refunds:approve_any", action: "approve" });
+  manifest.lines.splice(manifest.lines.findIndex(({ action }) => action === "approve") + 1, 0, { from: "review", to: "pay_out", permission: "refunds:approve_any", action: "approve" });
   const flow = defineFlow(manifest, { ...refund, rules: { ...rules, underLimit: marked().rules.underLimit, mayGoOn: () => true } });
   const { engine, start, handOver } = setUp({ flow });
   const big = await start(50000);
