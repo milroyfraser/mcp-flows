@@ -402,11 +402,13 @@ test("a handover ends when the request it was given for is sent back and asked a
   const opened = webFor(engine);
   const told = (await opened(run, manager)).history.find(({ id }) => id === move.id).text;
   assert.equal(told, 'Went to "Look up the order". What "Send it back", "Approve this refund?", "Pay it back" gave before no longer counts. The run no longer goes on without a person: the handover covered what was forgotten.');
-  // The asker doesn't see the steps, so they read no step's title here either.
-  const forAsker = (await opened(run, asker)).history.map(({ text }) => text);
-  assert.ok(forAsker.includes('Went to "Look up the order". What earlier steps gave before no longer counts. The run no longer goes on without a person: the handover covered what was forgotten.'));
-  assert.ok(forAsker.includes("Went on to wait for someone who may approve a refund."));
-  assert.ok(!forAsker.some((text) => text.includes("Approve this refund?")));
+  // The asker saw the run up to their own last press. What came after it names no step that
+  // isn't theirs: not the steps that were forgotten, and not the manager's question.
+  const all = (await opened(run, asker)).history;
+  const after = all.slice(all.findLastIndex(({ text }) => text === 'clerk-1 chose "Ask for this refund", on the view.') + 1);
+  assert.equal(after[0].text, 'Went to "Look up the order". What earlier steps gave before no longer counts. The run no longer goes on without a person: the handover covered what was forgotten.');
+  assert.equal(after.at(-1).text, "Went on to wait for someone who may approve a refund.");
+  assert.ok(!after.some((entry) => entry.text.includes("Approve this refund?") || "input" in entry));
 
   // Handed over again, it approves by itself: this time the manager saw what it covers.
   run = await engine.handOver({ run: run.id, step: run.step, code: engine.show(run.id, manager).code, user: manager });
@@ -456,4 +458,84 @@ test("the model is told which fields have a value, and which may only be given",
   assert.doesNotMatch(text, /already has note/);
   const sendBack = engine.show(run.id, manager).view.actions.find(({ name }) => name === "send_back");
   assert.deepEqual([sendBack.needs, sendBack.has], [[], []]);
+});
+
+test("someone who made a choice keeps the history they saw then, and not what came after", async (t) => {
+  const { engine, begin, press } = await setUp(t, "changed mind");
+  const asker = { ...clerk, id: "clerk-1" };
+  const opened = webFor(engine);
+  const detailed = (history) => history.map((entry) => "input" in entry);
+  let run = await press(await begin(), "send", { order_id: "1005", amount: eur(80000), reason: "changed mind" }, asker);
+  // While the step is the manager's, they see every line with what went in and out.
+  const before = (await opened(run, manager)).history;
+  assert.deepEqual([engine.show(run.id, manager).detailed, engine.show(run.id, manager).seen_to], [true, null]);
+  assert.ok(detailed(before).every(Boolean));
+
+  // After "Send back" the step is the asker's. The manager keeps every line up to their press.
+  run = await press(run, "send_back", { note: "Ask for less." });
+  const pressed = engine.history(run.id).findLast(({ kind, who, name }) => kind === "action" && who === "ben" && name === "send_back").id;
+  assert.deepEqual([engine.show(run.id, manager).detailed, engine.show(run.id, manager).seen_to], [false, pressed]);
+  const sentBack = (await opened(run, manager)).history;
+  assert.deepEqual(sentBack.filter(({ id }) => id <= pressed), [...before, sentBack.find(({ id }) => id === pressed)]);
+  assert.deepEqual(sentBack.find(({ id }) => id === pressed).input, { note: "Ask for less." });
+  // What came after it is told without details, and the asker's question isn't the manager's.
+  const later = sentBack.filter(({ id }) => id > pressed);
+  assert.ok(later.length > 0 && !detailed(later).some(Boolean));
+  assert.equal(later.at(-1).text, "Went on to wait for someone who may ask for a refund.");
+
+  // The asker sends again, the manager pays, and the run ends. The manager keeps all up to that press.
+  run = await press(run, "send", { order_id: "1005", amount: eur(12000), reason: "changed mind" }, asker);
+  run = await press(run, "approve");
+  assert.equal(run.state, "done");
+  const paidAt = engine.history(run.id).findLast(({ kind, who, name }) => kind === "action" && who === "ben" && name === "approve").id;
+  const ended = (await opened(run, manager)).history;
+  assert.ok(detailed(ended.filter(({ id }) => id <= paidAt)).every(Boolean));
+  assert.ok(ended.some(({ id, text }) => id < paidAt && text === 'Went to "What should be refunded?".'));
+  assert.ok(!detailed(ended.filter(({ id }) => id > paidAt)).some(Boolean));
+
+  // The owner of the flow made no choice, so they still read no step's data. A cancel by the
+  // person who started a run is no such choice either.
+  assert.equal(engine.show(run.id, support).seen_to, null);
+  assert.ok(!detailed((await opened(run, support)).history).some(Boolean));
+  const other = await press(await begin(), "send", { order_id: "1004", amount: eur(12900), reason: "changed mind" }, { ...clerk, id: "clerk-2" });
+  const watcher = { id: "lee", permissions: ["refunds:support"] };
+  await engine.cancel({ run: other.id, step: other.step, user: watcher });
+  assert.equal(engine.show(other.id, watcher).seen_to, null);
+  assert.ok(!detailed((await opened(other, watcher)).history).some(Boolean));
+});
+
+test("the lists of runs say what each run is about, to the people who gave it or saw it", async (t) => {
+  const { engine, begin, press } = await setUp(t, "changed mind");
+  const asker = { ...clerk, id: "clerk-1" };
+  const empty = await begin();
+  // Nothing was asked yet, so there is nothing to say.
+  assert.deepEqual(engine.show(empty.id, asker).view.about, []);
+  const run = await press(empty, "send", { order_id: "1004", amount: eur(12900), reason: "changed mind" }, asker);
+  const about = [{ name: "order_id", label: "Order", value: "1004" }];
+  // The asker gave it, and the manager sees it while the run waits for them.
+  assert.deepEqual(engine.show(run.id, asker).view.about, about);
+  assert.deepEqual(engine.show(run.id, manager).view.about, about);
+  // The owner of the flow only watches, and sees no data of the run.
+  assert.deepEqual(engine.show(run.id, support).view.about, []);
+
+  const tool = async (who, name, input = {}) => {
+    const mcp = createMcp({ engine, page: "<p>view</p>", userOf: () => who });
+    const response = await mcp.fetch(new Request("http://localhost/mcp", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: input } }) }));
+    const body = await response.text();
+    return JSON.parse(/^data: (.*)$/m.exec(body)?.[1] ?? body).result.content[0].text;
+  };
+  assert.equal(await tool(asker, "flows_runs"), `- Started by you: Ask for a refund, order 1004. Waits for someone who may approve a refund. Run ${run.id}`);
+  assert.equal(await tool(manager, "flows_runs"), `- Waits for you: Ask for a refund, order 1004: Approve this refund?. Run ${run.id}`);
+  assert.equal(await tool(support, "flows_runs"), `- Watching: Ask for a refund. Waits for someone who may approve a refund. Run ${run.id}`);
+  // The model is asked to say where the run stands, and not what the view shows.
+  assert.match(await tool(manager, "flows_open", { run: run.id }), /Say in one line where the run stands and what they can do next\. Never restate a value the view shows\./);
+
+  const web = createWeb({ engine });
+  const list = async (who) => JSON.parse((await web({ method: "GET", path: "/runs", user: who })).text).runs.map((one) => one.about);
+  assert.deepEqual([await list(asker), await list(manager), await list(support)], [[about], [about], [[]]]);
+
+  // After their choice the manager still reads what the run is about.
+  const back = await press(run, "send_back");
+  assert.deepEqual(engine.show(back.id, manager).view.about, about);
+  assert.equal(await tool(manager, "flows_runs"), `- You acted on: Ask for a refund, order 1004. Waits for someone who may ask for a refund. Run ${run.id}`);
 });
