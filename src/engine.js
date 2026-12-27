@@ -1,11 +1,11 @@
 // Runs flows. The map decides where a run can go, code rules decide which way it goes, and
-// a person decides at a card. Every move is checked here, whatever a client shows.
+// a person decides at a view. Every move is checked here, whatever a client shows.
 //
 // A tool is never repeated by itself. When one fails, or the program stops while one runs, the
 // run goes to needs_person, because only a person can find out whether the work was done.
 //
-// Each card has a code for one person and one step. A press that leads to something that can't
-// be undone needs it. The code goes to the card alone, so a model that passes on an answer as
+// Each view has a code for one person and one step. A press that leads to something that can't
+// be undone needs it. The code goes to the view alone, so a model that passes on an answer as
 // text can't make such a press.
 
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
@@ -112,18 +112,21 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
     return run.id;
   }
 
-  // What a tool or a card is given: only the fields it names, from the places the file says.
+  // What a tool or a view is given: only the fields it names, from the places the file says.
   // What was proposed for one of this person's actions at the run's step now, as a step gives
   // it. `missing` names the fields that are still needed: the action can't be taken before
   // that list is empty.
-  function draftOf(run, actions, card) {
+  function draftOf(run, actions, defined) {
     const { step, action: name, data } = run.draft ?? {};
-    const action = step === run.step && card ? actions.find((one) => one.name === name) : null;
-    if (!action || !Object.hasOwn(card.actions, name)) return null;
-    const shape = card.actions[name];
+    const action = step === run.step && defined ? actions.find((one) => one.name === name) : null;
+    if (!action || !Object.hasOwn(defined.actions, name)) return null;
+    const shape = defined.actions[name];
     const missing = action.fields.filter((field) => (!Object.hasOwn(data, field.name) || data[field.name] === undefined) && valueProblems({ [field.name]: shape[field.name] }, {}).length).map(({ name: field, label }) => ({ name: field, label }));
     return { action: name, fields: action.fields.filter((field) => Object.hasOwn(data, field.name) && data[field.name] !== undefined).map((field) => ({ ...field, value: data[field.name] })), missing };
   }
+
+  // Whether a fact the step shows can stand for the field of that name in a choice.
+  const fitsField = (shape, shown, name) => Object.hasOwn(shown, name) && shown[name] !== undefined && !valueProblems({ [name]: shape[name] }, { [name]: shown[name] }).length;
 
   function taken(data, takes = {}) {
     const given = {};
@@ -139,12 +142,13 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
   }
 
   // Puts a run in a state. Call it inside store.together.
-  function enter(run, to, { who, name = null, fields = {}, fresh = false }) {
+  // `input` is what the move's line in the history says besides where the run went.
+  function enter(run, to, { who, name = null, fields = {}, fresh = false, input = null }) {
     const { states } = definitionOf(run).manifest;
     const visits = fresh ? {} : { ...run.visits };
     const state = states[to];
     visits[to] = (visits[to] ?? 0) + 1;
-    if (state && visits[to] > mostVisits) return stop(run, { at: to, again: "enter", problem: `The run entered ${to} more than ${mostVisits} times.`, fields });
+    if (state && visits[to] > mostVisits) return stop(run, { at: to, again: "enter", problem: `The run entered ${to} more than ${mostVisits} times.`, fields, input });
     // "Nobody was there" is about the last choice at a step. Back at that step, it is over.
     const data = fields.data ?? run.data;
     if (data?.[to]?.without_person !== undefined) {
@@ -165,17 +169,17 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
       ended_at: !state || state.type === "end" ? now() : null,
       ...fields,
     });
-    store.note(run.id, { kind: "move", who, from_state: run.state, to_state: to, name });
+    store.note(run.id, { kind: "move", who, from_state: run.state, to_state: to, name, input });
   }
 
   // Hands a run to a person. `again` says what trying again means: enter the state once more,
   // or only look for a way on. See againAfter.
-  function stop(run, { at = run.state, again, problem, who = "system", name = null, fields = {} }) {
+  function stop(run, { at = run.state, again, problem, who = "system", name = null, fields = {}, input = null }) {
     store.change(run.id, run.step, { state: "needs_person", step: run.step + 1, draft: null, working: 0, wait_until: null, stuck_at: at, stuck_again: again, problem, ...fields });
-    store.note(run.id, { kind: "problem", who, from_state: run.state, to_state: "needs_person", name, problem });
+    store.note(run.id, { kind: "problem", who, from_state: run.state, to_state: "needs_person", name, problem, input });
   }
 
-  // When a state did its work but nothing led on, trying again shows its card again, or asks a
+  // When a state did its work but nothing led on, trying again shows its view again, or asks a
   // read-only tool again, because the answer may have changed. A tool that changes something
   // has done that already, so it isn't repeated.
   function againAfter(run) {
@@ -195,7 +199,18 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
     }
     if (!line) return stop(run, { again: againAfter(run), problem: `No line fits after ${run.state}.`, fields });
     if (line.to === "needs_person") return stop(run, { again: againAfter(run), problem: `The flow asks for a person after ${run.state}.`, who, name: line.action ?? line.rule, fields });
-    enter(run, line.to, { who, name: line.action ?? line.rule, fields });
+    // A line can say which steps' results are over, so a second round doesn't read the first.
+    let input = null;
+    if (line.forgets?.length) {
+      fields = { ...fields, data: Object.fromEntries(Object.entries(data).filter(([step]) => !line.forgets.includes(step))) };
+      input = { forgot: line.forgets };
+      // A handover covers what its person saw. When that is forgotten, the handover is over too.
+      if (endsHandover(run, line.forgets)) {
+        fields = { ...fields, handed_by: null, handed_permissions: null };
+        input.handover_ended = true;
+      }
+    }
+    enter(run, line.to, { who, name: line.action ?? line.rule, fields, input });
   }
   const systemLines = (run) => definitionOf(run).manifest.lines.filter(({ from, who }) => from === run.state && who === "system");
 
@@ -249,6 +264,14 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
   const givenOf = (run) => (run.handed_by !== null ? (run.handed_permissions ?? []) : null);
   // The same, but only while the level lets the run make those choices by itself.
   const handedOf = (run) => (level === "hand_over" ? givenOf(run) : null);
+  // Whether forgetting these steps ends the handover of a run: one of them is the step the run
+  // was at when the person handed it over. What they saw there is gone, and what comes in its
+  // place is something they never saw.
+  function endsHandover(run, forgets) {
+    if (run.handed_by === null) return false;
+    const given = store.history(run.id).findLast(({ kind, name, who }) => kind === "action" && name === "hand_over" && who === run.handed_by);
+    return given !== undefined && forgets.includes(given.from_state);
+  }
   function mayHandOver(run, user) {
     if (level !== "hand_over" || run.ended_at !== null || run.working || run.handed_by !== null || run.state === "needs_person") return false;
     const definition = definitionOf(run);
@@ -304,14 +327,14 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
     }
   }
 
-  const codeOf = (run, user) => createHmac("sha256", store.cardKey).update(JSON.stringify([run.id, run.step, user.id])).digest("base64url");
-  // How this press came in. Throws when it has to come from a card and didn't.
+  const codeOf = (run, user) => createHmac("sha256", store.viewKey).update(JSON.stringify([run.id, run.step, user.id])).digest("base64url");
+  // How this press came in. Throws when it has to come from a view and didn't.
   function pressedBy(run, user, code, final) {
     const real = Buffer.from(codeOf(run, user));
     const given = Buffer.from(String(code ?? ""));
-    const isCard = given.length === real.length && timingSafeEqual(given, real);
-    if (final && !isCard) throw new Refusal(403, "needs_card", "This can't be undone, so it needs a press on the card itself.");
-    return isCard ? "card" : "text";
+    const isView = given.length === real.length && timingSafeEqual(given, real);
+    if (final && !isView) throw new Refusal(403, "needs_view", "This can't be undone, so it needs a press on the view itself.");
+    return isView ? "view" : "text";
   }
 
   const can = (user, permission) => user.permissions.includes(permission);
@@ -405,22 +428,22 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
     // Does the work of a run that receive started.
     goOn: work,
 
-    // A person presses a button. `step` is the one the card was made for.
+    // A person presses a button. `step` is the one the view was made for.
     async act({ run: id, step, action, data = {}, code, user }) {
       const run = find(id);
       mayTouch(run, user);
-      const { manifest, cards, rules } = definitionOf(run);
+      const { manifest, views, rules } = definitionOf(run);
       const state = manifest.states[run.state];
-      if (run.step !== step || state?.type !== "wait" || !state.card) throw new Refusal(409, "outdated_card", "This card is from an earlier step. Open the run again.");
-      // The clock only looks now and then, so a card can be late before it has noticed.
-      if (run.wait_until <= now()) throw new Refusal(409, "too_late", "The time for this card has passed.");
-      const shape = Object.hasOwn(cards[state.card].actions, action) ? cards[state.card].actions[action] : null;
-      if (!shape) throw new Refusal(422, "no_action", "This card has no such action.");
+      if (run.step !== step || state?.type !== "wait" || !state.view) throw new Refusal(409, "outdated_view", "This view is from an earlier step. Open the run again.");
+      // The clock only looks now and then, so a view can be late before it has noticed.
+      if (run.wait_until <= now()) throw new Refusal(409, "too_late", "The time for this view has passed.");
+      const shape = Object.hasOwn(views[state.view].actions, action) ? views[state.view].actions[action] : null;
+      if (!shape) throw new Refusal(422, "no_action", "This view has no such action.");
       const lines = manifest.lines.filter((line) => line.from === run.state && line.action === action && can(user, line.who));
       if (!lines.length) throw new Refusal(403, "not_allowed", "You can't do this here.");
       const clean = cleaned(data);
       checkShape(shape, clean);
-      // What a person gave on this card before still counts until they change it, so the card
+      // What a person gave on this view before still counts until they change it, so the view
       // and the next tool always read the same values.
       // A person is here now, whatever an earlier visit to this step was.
       const { without_person: _before, ...kept } = run.data[run.state] ?? {};
@@ -430,7 +453,7 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
         try {
           return rules[rule](structuredClone(changed)) === true;
         } catch (error) {
-          // The reason is for whoever keeps the flow, not for the person at the card.
+          // The reason is for whoever keeps the flow, not for the person at the view.
           store.note(id, { kind: "problem", who: user.id, from_state: run.state, name: rule, problem: `The rule ${rule} failed on ${action}: ${reasonOf(error)}` });
           throw new Refusal(500, "rule_failed", "Something in this flow failed, so nothing was changed.");
         }
@@ -447,29 +470,29 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
       return work(id);
     },
 
-    // What an AI client heard from the person, for one action of the step the run is at. A card
-    // has no boxes to type in: the values come this way, the card shows them, and only a
+    // What an AI client heard from the person, for one action of the step the run is at. A view
+    // has no boxes to type in: the values come this way, the view shows them, and only a
     // person's press sends them. So this moves nothing, and anyone who may make the choice may
     // propose its values, the model included.
     propose({ run: id, step, action, data = {}, user }) {
       const run = find(id);
       mayTouch(run, user);
-      const { manifest, cards } = definitionOf(run);
+      const { manifest, views } = definitionOf(run);
       const state = manifest.states[run.state];
-      if (run.step !== step || state?.type !== "wait" || !state.card) throw new Refusal(409, "outdated_card", "This card is from an earlier step. Open the run again.");
-      if (run.wait_until <= now()) throw new Refusal(409, "too_late", "The time for this card has passed.");
-      const shape = Object.hasOwn(cards[state.card].actions, action) ? cards[state.card].actions[action] : null;
-      if (!shape) throw new Refusal(422, "no_action", "This card has no such action.");
+      if (run.step !== step || state?.type !== "wait" || !state.view) throw new Refusal(409, "outdated_view", "This view is from an earlier step. Open the run again.");
+      if (run.wait_until <= now()) throw new Refusal(409, "too_late", "The time for this view has passed.");
+      const shape = Object.hasOwn(views[state.view].actions, action) ? views[state.view].actions[action] : null;
+      if (!shape) throw new Refusal(422, "no_action", "This view has no such action.");
       if (!manifest.lines.some((line) => line.from === run.state && line.action === action && can(user, line.who))) throw new Refusal(403, "not_allowed", "You can't do this here.");
-      if (!Object.keys(shape).length) throw new Refusal(422, "nothing_to_propose", "This choice asks for nothing. The person makes it on the card.");
-      // A value that isn't given stays as the card shows it, so "make it 60" changes one thing.
-      // What the card shows is the last proposal for this choice, and under that the step's facts.
+      if (!Object.keys(shape).length) throw new Refusal(422, "nothing_to_propose", "This choice asks for nothing. The person makes it on the view.");
+      // A value that isn't given stays as the view shows it, so "make it 60" changes one thing.
+      // What the view shows is the last proposal for this choice, and under that the step's facts.
       const before = run.draft?.step === run.step && run.draft.action === action ? run.draft.data : {};
       const shown = { ...taken(run.data, state.takes), ...before };
       const given = data !== null && typeof data === "object" && !Array.isArray(data) ? cleaned(data) : {};
       if (!Object.keys(given).length) throw new Refusal(422, "bad_data", "Give at least one value.");
       // A shown fact is only taken over where it fits the field of that name.
-      const fits = (name) => Object.hasOwn(shown, name) && shown[name] !== undefined && !valueProblems({ [name]: shape[name] }, { [name]: shown[name] }).length;
+      const fits = (name) => fitsField(shape, shown, name);
       const whole = { ...Object.fromEntries(Object.keys(shape).filter(fits).map((name) => [name, shown[name]])), ...given };
       // A part is kept too: "order 1004" now, the amount in the next message. So each value must
       // fit its field, and the choice can only be made once nothing is missing. See `show`.
@@ -486,7 +509,7 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
     async tryAgain({ run: id, step, code, user }) {
       const run = find(id);
       mayTouch(run, user);
-      if (run.state !== "needs_person" || run.step !== step) throw new Refusal(409, "outdated_card", "This run isn't waiting for help any more.");
+      if (run.state !== "needs_person" || run.step !== step) throw new Refusal(409, "outdated_view", "This run isn't waiting for help any more.");
       if (!mayHelp(run, user)) throw new Refusal(403, "not_allowed", "You can't help this run.");
       const via = pressedBy(run, user, code, isFinal(definitionOf(run), [run.stuck_at], givenOf(run)));
       store.together(() => {
@@ -499,11 +522,12 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
     },
 
     // A person lets a run go on without them, at the steps its flow marks for that. It is one
-    // choice for one run, it can't be undone, and it needs a press on the card itself.
+    // choice for one run, the person can't take it back, and it needs a press on the view itself.
+    // It ends by itself when a line forgets the step it was given at. See endsHandover.
     async handOver({ run: id, step, code, user }) {
       const run = find(id);
       mayTouch(run, user);
-      if (run.step !== step) throw new Refusal(409, "outdated_card", "This card is from an earlier step. Open the run again.");
+      if (run.step !== step) throw new Refusal(409, "outdated_view", "This view is from an earlier step. Open the run again.");
       if (!mayHandOver(run, user)) throw new Refusal(403, "not_allowed", "You can't hand this run over.");
       const via = pressedBy(run, user, code, true);
       const definition = definitionOf(run);
@@ -521,7 +545,7 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
     async cancel({ run: id, step, user }) {
       const run = find(id);
       mayTouch(run, user);
-      if (run.ended_at !== null || run.working || run.step !== step) throw new Refusal(409, "outdated_card", "This run can't be cancelled now.");
+      if (run.ended_at !== null || run.working || run.step !== step) throw new Refusal(409, "outdated_view", "This run can't be cancelled now.");
       if (!mayHelp(run, user) && run.started_by !== user.id) throw new Refusal(403, "not_allowed", "You can't cancel this run.");
       store.together(() => enter(run, "cancelled", { who: user.id, name: "cancel" }));
       return find(id);
@@ -585,16 +609,16 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
     // Refuses someone with no part in a run. See `mayTouch`.
     mayTouch: (id, user) => mayTouch(find(id), user),
 
-    // Whether the card a run waits at has this action itself.
+    // Whether the view a run waits at has this action itself.
     hasAction(id, action) {
       const run = find(id);
-      const { manifest, cards } = definitionOf(run);
+      const { manifest, views } = definitionOf(run);
       const state = manifest.states[run.state];
-      return state?.type === "wait" && Boolean(state.card) && Object.hasOwn(cards[state.card].actions, action);
+      return state?.type === "wait" && Boolean(state.view) && Object.hasOwn(views[state.view].actions, action);
     },
 
     // What this person sees of a run now: `view`, and the `code` its final buttons need. The
-    // code must only go to the card, never to a model.
+    // code must only go to the view, never to a model.
     //
     // Someone with no part in a run is told there's no such run. While a run is open, someone
     // it doesn't wait for sees that it waits and for what permission, and nothing from the step.
@@ -608,17 +632,18 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
       if (group === null) throw new Refusal(404, "no_run", "There's no such run.");
       const full = group === "for_you" || (run.ended_at !== null && group !== "watching");
       const definition = definitionOf(run);
-      const { manifest, cards, rules } = definition;
+      const { manifest, views, rules } = definition;
       const state = manifest.states[run.state];
-      const card = state?.card ? cards[state.card] : null;
-      const data = card ? taken(run.data, state.takes) : {};
-      const words = (name) => card?.labels?.[name] ?? name[0].toUpperCase() + name.slice(1).replaceAll("_", " ");
+      // The view as the flow defines it. What this person sees of it is the `view` given back.
+      const defined = state?.view ? views[state.view] : null;
+      const data = defined ? taken(run.data, state.takes) : {};
+      const words = (name) => (defined?.labels && Object.hasOwn(defined.labels, name) ? defined.labels[name] : name[0].toUpperCase() + name.slice(1).replaceAll("_", " "));
       const fields = (shape) => Object.entries(shape).map(([name, type]) => ({ name, label: words(name), type }));
       const actions = [];
 
       if (run.state === "needs_person" && mayHelp(run, user)) actions.push({ name: "try_again", label: "Try again", fields: [], final: isFinal(definition, [run.stuck_at], givenOf(run)), blocked: false });
-      if (state?.type === "wait" && card && run.wait_until > now()) {
-        for (const [name, shape] of Object.entries(card.actions)) {
+      if (state?.type === "wait" && defined && run.wait_until > now()) {
+        for (const [name, shape] of Object.entries(defined.actions)) {
           const lines = manifest.lines.filter((line) => line.from === run.state && line.action === name && can(user, line.who));
           if (!lines.length) continue;
           // Only a button that sends nothing can be judged before it's pressed.
@@ -630,7 +655,12 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
               return false;
             }
           };
-          actions.push({ name, label: words(name), fields: fields(shape), final: isFinal(definition, lines.map(({ to }) => to), givenOf(run)), blocked: !Object.keys(shape).length && !lines.some(fits) });
+          // `needs` names the fields nobody has given yet. A field the step already shows a
+          // value for isn't one of them: a proposal takes that value over. See `propose`.
+          // `has` names the fields the step shows a fitting value for.
+          const has = Object.keys(shape).filter((field) => fitsField(shape, data, field));
+          const needs = Object.keys(shape).filter((field) => valueProblems({ [field]: shape[field] }, {}).length && !has.includes(field));
+          actions.push({ name, label: words(name), fields: fields(shape), needs, has, final: isFinal(definition, lines.map(({ to }) => to), givenOf(run)), blocked: !Object.keys(shape).length && !lines.some(fits) });
         }
       }
       if (mayHandOver(run, user) && !actions.some(({ name }) => name === "hand_over")) actions.push({ name: "hand_over", label: "Let it run without me", fields: [], final: true, blocked: false });
@@ -640,8 +670,10 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
       // Who the run waits for: the permissions by name, and in the flow's own words for a person.
       const waits = waitsFor(run);
       const mays = waits.map((permission) => manifest.permissions[permission]);
-      const title = { needs_person: "Needs a person", cancelled: "Cancelled" }[run.state] ?? state.title;
       const status = run.ended_at !== null ? "ended" : run.state === "needs_person" ? "needs_person" : state.type === "work" ? "working" : "waiting";
+      // A waiting step's title is a question to the person it waits for. Anyone else gets the
+      // flow's title in its place, so no door and no client shows them a question that isn't theirs.
+      const title = status === "waiting" && !full && waits.length ? manifest.title : ({ needs_person: "Needs a person", cancelled: "Cancelled" }[run.state] ?? state.title);
       return {
         view: {
           run: id,
@@ -654,13 +686,13 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
           waits_for: waits,
           waits_for_words: mays,
           handed_over: handedOf(run) !== null,
-          // A fact with no value yet is listed without one, so a card can tell what could be filled in.
-          fields: card && full ? fields(card.shows).map((field) => (data[field.name] === undefined ? field : { ...field, value: data[field.name] })) : [],
+          // A fact with no value yet is listed without one, so a view can tell what could be filled in.
+          fields: defined && full ? fields(defined.shows).map((field) => (data[field.name] === undefined ? field : { ...field, value: data[field.name] })) : [],
           problem: full ? run.problem : null,
           actions,
           // The values proposed for one of this person's actions, when they are for this step.
-          draft: full ? draftOf(run, actions, card) : null,
-          text: full ? (card ? card.text(data) : (run.problem ?? title)) : mays.length ? `Waits for someone who may ${mays.join(" or ")}.` : title,
+          draft: full ? draftOf(run, actions, defined) : null,
+          text: full ? (defined ? defined.text(data) : (run.problem ?? title)) : mays.length ? `Waits for someone who may ${mays.join(" or ")}.` : title,
         },
         code: codeOf(run, user),
         full,
@@ -670,8 +702,8 @@ export function createEngine({ store, environment, flows, now = Date.now, mostVi
   };
 }
 
-// A press on a card, whichever kind, for both doors. "Try again" and "cancel" exist outside the
-// map, so every run has them. A card's own "cancel" comes first.
+// A press on a view, whichever kind, for both doors. "Try again" and "cancel" exist outside the
+// map, so every run has them. A view's own "cancel" comes first.
 export async function press(engine, { run, step, action, data, code, user }) {
   engine.mayTouch(run, user);
   if (engine.run(run).state === "needs_person" && action === "try_again") return engine.tryAgain({ run, step, code, user });
