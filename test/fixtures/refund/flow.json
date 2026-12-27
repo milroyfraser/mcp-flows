@@ -24,12 +24,12 @@
     "rejected": { "type": "end", "title": "Not refunded" }
   },
   "lines": [
-    { "from": "look_up", "to": "pay_out", "who": "system", "rule": "isSmall", "limit_exception": true },
-    { "from": "look_up", "to": "review", "who": "system", "rule": "isKnown" },
-    { "from": "review", "to": "pay_out", "who": "refunds:approve", "action": "approve" },
-    { "from": "review", "to": "rejected", "who": "refunds:approve", "action": "reject" },
-    { "from": "review", "to": "review", "who": "refunds:approve", "action": "change" },
-    { "from": "review", "to": "cool_off", "who": "refunds:approve", "action": "later" },
-    { "from": "pay_out", "to": "done", "who": "system", "rule": "always" }
+    { "from": "look_up", "to": "pay_out", "rule": "isSmall", "limit_exception": true },
+    { "from": "look_up", "to": "review", "rule": "isKnown" },
+    { "from": "review", "to": "pay_out", "permission": "refunds:approve", "action": "approve" },
+    { "from": "review", "to": "rejected", "permission": "refunds:approve", "action": "reject" },
+    { "from": "review", "to": "review", "permission": "refunds:approve", "action": "change" },
+    { "from": "review", "to": "cool_off", "permission": "refunds:approve", "action": "later" },
+    { "from": "pay_out", "to": "done", "rule": "always" }
   ]
 }

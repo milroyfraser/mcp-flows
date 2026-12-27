@@ -38,11 +38,11 @@
     "stopped": { "type": "end", "title": "Not published" }
   },
   "lines": [
-    { "from": "check", "to": "review", "who": "system", "rule": "always" },
-    { "from": "review", "to": "publish_blog", "who": "posts:publish", "action": "publish", "rule": "draftIsReady" },
-    { "from": "review", "to": "check", "who": "posts:publish", "action": "save_changes" },
-    { "from": "review", "to": "done", "who": "posts:publish", "action": "posted_by_hand" },
-    { "from": "review", "to": "stopped", "who": "posts:publish", "action": "cancel" },
-    { "from": "publish_blog", "to": "done", "who": "system", "rule": "always" }
+    { "from": "check", "to": "review", "rule": "always" },
+    { "from": "review", "to": "publish_blog", "permission": "posts:publish", "action": "publish", "rule": "draftIsReady" },
+    { "from": "review", "to": "check", "permission": "posts:publish", "action": "save_changes" },
+    { "from": "review", "to": "done", "permission": "posts:publish", "action": "posted_by_hand" },
+    { "from": "review", "to": "stopped", "permission": "posts:publish", "action": "cancel" },
+    { "from": "publish_blog", "to": "done", "rule": "always" }
   ]
 }
