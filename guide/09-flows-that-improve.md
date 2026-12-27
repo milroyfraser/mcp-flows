@@ -15,7 +15,7 @@ Some steps in a flow are prompts: a small model reads a text and gives one of a 
 
 The loop would go like this:
 
-1. A person changes a model's answer on a card. That is a sign the prompt was wrong.
+1. A person changes a model's answer on a view. That is a sign the prompt was wrong.
 2. The case becomes a new example, once the owner of the examples confirms it.
 3. An improver proposes a change to the prompt.
 4. The changed prompt must pass all the examples, old and new, in the sandbox.
@@ -47,7 +47,7 @@ If the loop could change the examples or the tests, the easy way to "improve" wo
 The loop and the improver are not built. Some of what they would stand on is:
 
 - Every run keeps a history of who did what.
-- A changed answer on a card is kept as a possible example, for the owner to confirm or drop.
+- A changed answer on a view is kept as a possible example, for the owner to confirm or drop.
 - An example can be marked `"hidden": true`.
 - `npm run score` asks the model about every example and says how many are right.
 - A flow with a prompt isn't published unless its score reaches the pass mark.

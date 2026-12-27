@@ -48,7 +48,7 @@ The map passes the loader's checks. Its tools and the `home` connection don't ex
 
 **Built:** `flows/sign-up`.
 
-A customer signs up for a plan. They choose on cards, see the total with tax, and confirm once before the payment page opens:
+A customer signs up for a plan. They choose on views, see the total with tax, and confirm once before the payment page opens:
 
 ```json
 { "from": "summary", "to": "open_checkout", "who": "accounts:sign_up", "action": "go_to_payment", "rule": "orderIsReady" },
@@ -73,9 +73,18 @@ A clerk asks for a refund. A small one with a simple reason is paid at once. A m
 { "from": "review", "to": "pay_out", "who": "refunds:approve", "action": "approve", "rule": "canBePaid" },
 ```
 
-The first line is the declared limit: under 50 euro for the whole order. A small local model reads the reason and gives one of five words. Code decides what those words may do.
+A manager can also send a request back. The clerk then gets their step again, with the manager's note and what they asked before, changes what is wrong, and sends it again. The run goes on as the first time. The line that sends it again forgets the note, the manager's step and what the small payment found. The request, the look at the order and the sorting of the reason are all done again, so by the time the run waits for the manager nothing is left from the first round. See [Going back](03-writing-a-flow.md#going-back).
 
-The manager's step is marked with `"without_person": { "action": "approve", "when": "isSmall" }`. Where a run may be handed over, a manager can let one run pay without them, if the refund is under 50 euro and can be paid. A larger one still waits for the manager. An approval that nobody gave is paid by `refund.pay_small`, which looks at the limit again right before paying. See [Handing over](04-asking-a-person.md#handing-over).
+```json
+{ "from": "review", "to": "sent_back", "who": "refunds:approve", "action": "send_back" },
+{ "from": "sent_back", "to": "request", "who": "system", "rule": "always" },
+```
+
+The note may be left out, so a request can be sent back from the server's web page, where there is no chat.
+
+The first line of the first three is the declared limit: under 50 euro for the whole order. A small local model reads the reason and gives one of five words. Code decides what those words may do.
+
+The manager's step is marked with `"without_person": { "action": "approve", "when": "isSmall" }`. Where a run may be handed over, a manager can let one run pay without them, if the refund is under 50 euro and can be paid. A larger one still waits for the manager. An approval that nobody gave is paid by `refund.pay_small`, which looks at the limit again right before paying. A handover covers the request the manager saw. When that request is sent back and asked again, the handover is over, and the new request waits for a manager like any other. See [Handing over](04-asking-a-person.md#handing-over).
 
 ## New employee onboarding
 
