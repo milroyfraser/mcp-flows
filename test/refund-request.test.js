@@ -9,9 +9,9 @@ import { createEngine, defineFlow, handedLimits, limitExceptions, loadFlow, open
 import { pretendOllama } from "./tools/pretend-ollama.js";
 
 const flow = await loadFlow(`${import.meta.dirname}/../flows/refund-request`);
-const clerk = { id: "ana", roles: ["clerk"] };
-const manager = { id: "ben", roles: ["manager"] };
-const support = { id: "kim", roles: ["support"] };
+const clerk = { id: "ana", permissions: ["refunds:request"] };
+const manager = { id: "ben", permissions: ["refunds:approve"] };
+const support = { id: "kim", permissions: ["refunds:support"] };
 const eur = (cents) => ({ cents, currency: "EUR" });
 
 // The made-up orders: 1002 cost 49.99, 1003 cost 50.00, 1004 cost 129.00 and 1005 cost 899.00.
@@ -139,7 +139,7 @@ test("a corrected answer waits until the owner of the examples confirms it", asy
   assert.throws(() => confirm(candidate.id, manager), { code: "not_allowed" });
   assert.throws(() => drop(candidate.id, manager), { code: "not_allowed" });
   assert.throws(() => confirm(999, support), { code: "no_candidate" });
-  assert.deepEqual(confirm(candidate.id, support), { input: { reason }, answer: { kind: "wrong item" }, checked: { by: "kim", role: "support" } });
+  assert.deepEqual(confirm(candidate.id, support), { input: { reason }, answer: { kind: "wrong item" }, checked: { by: "kim", permission: "refunds:support" } });
   assert.throws(() => drop(candidate.id, support), { code: "decided_already" });
   assert.deepEqual(list(support), []);
   assert.equal(list(support, { status: "confirmed" }).length, 1);
@@ -251,7 +251,7 @@ test("a value the card showed already is no correction, also when the model has 
   const { always, ...rules } = flow.rules;
   const { approval } = flow.cards;
   const manifest = structuredClone(flow.manifest);
-  manifest.lines.push({ from: "review", to: "sort_reason", who: "manager", action: "read_again" });
+  manifest.lines.push({ from: "review", to: "sort_reason", who: "refunds:approve", action: "read_again" });
   const twice = defineFlow(manifest, { tools: flow.tools, rules, cards: { ...flow.cards, approval: { ...approval, actions: { ...approval.actions, read_again: {} } } } });
   const { world, engine, ask, press, value } = await setUp(t, "other", twice);
   const corrected = await press(await ask("1004", eur(9000)), "correct", { kind: "damaged" });
