@@ -5,10 +5,14 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fakeOrders } from "../connections/fake-orders.js";
 import { fakePayments } from "../connections/fake-payments.js";
-import { createEngine, createMcp, createWeb, defineFlow, handedLimits, limitExceptions, loadFlow, openStore } from "../src/index.js";
+import { sandboxConnections } from "../connections/sandbox.js";
+import { createEngine, createMcp, createWeb, defineFlow, handedLimits, limitExceptions, loadFlow, openStore, readWalks, walkFlow } from "../src/index.js";
 import { pretendOllama } from "./tools/pretend-ollama.js";
 
 const flow = await loadFlow(`${import.meta.dirname}/../flows/refund-request`);
+// The example as it was with handing over, an experiment of this engine. The tests of a
+// handover run on this copy, and the example itself has no mark.
+const marked = await loadFlow(`${import.meta.dirname}/fixtures/refund-handover`);
 const clerk = { id: "ana", permissions: ["refunds:request"] };
 const manager = { id: "ben", permissions: ["refunds:approve"] };
 const support = { id: "kim", permissions: ["refunds:support"] };
@@ -92,6 +96,19 @@ test("what can't be right can't be approved either", async (t) => {
   assert.deepEqual(paid(), []);
 });
 
+test("when the small payment finds the order can't be paid any more, the manager can't approve it either", async (t) => {
+  // The first look at the order finds nothing paid back. The second, right before paying, finds 45 euro.
+  let looks = 0;
+  const { engine, ask, press, value, paid } = await setUp(t, "damaged", flow, (payments) => ({ ...payments, refundsOf: (order) => (++looks > 1 ? [eur(4500)] : payments.refundsOf(order)) }));
+  const run = await ask("1002", eur(1000));
+  assert.equal(run.state, "review");
+  // The manager reads what the payment step found, and not the first look, which had no problem.
+  assert.match(value(run, "problem"), /4\.99 EUR is left/);
+  assert.equal(engine.show(run.id, manager).view.actions.find(({ name }) => name === "approve").blocked, true);
+  await assert.rejects(press(run, "approve"), { code: "not_now" });
+  assert.deepEqual(paid(), []);
+});
+
 test("the order is looked at again right before paying", async (t) => {
   const { ask, press, paid } = await setUp(t);
   const [first, second] = [await ask("1004", eur(12900)), await ask("1004", eur(12900))];
@@ -160,7 +177,7 @@ test("requests for one order that come in together can't pass the limit without 
 });
 
 test("a handed-over run approves by itself under the limit, and the manager still approves the rest", async (t) => {
-  const { engine, ask, press, paid } = await setUp(t, "changed mind", flow, undefined, "hand_over");
+  const { engine, ask, press, paid } = await setUp(t, "changed mind", marked, undefined, "hand_over");
   const handOver = (run) => engine.handOver({ run: run.id, step: run.step, code: engine.show(run.id, manager).code, user: manager });
   const small = await ask("1005", eur(3000));
   assert.equal(small.state, "review");
@@ -178,7 +195,7 @@ test("a handed-over run approves by itself under the limit, and the manager stil
 });
 
 test("handed-over requests for one order that come in together can't pass the limit without a manager", async (t) => {
-  const { engine, ask, press, paid, value } = await setUp(t, "changed mind", flow, undefined, "hand_over");
+  const { engine, ask, press, paid, value } = await setUp(t, "changed mind", marked, undefined, "hand_over");
   const waiting = await Promise.all([1, 2, 3].map(() => ask("1005", eur(2000))));
   assert.deepEqual(waiting.map(({ state }) => state), ["review", "review", "review"]);
   const runs = await Promise.all(waiting.map((run) => engine.handOver({ run: run.id, step: run.step, code: engine.show(run.id, manager).code, user: manager })));
@@ -193,8 +210,20 @@ test("handed-over requests for one order that come in together can't pass the li
   assert.equal(paid().length, 3);
 });
 
+test("the example has no mark for handing over, and its copy with the mark still passes its walks", async (t) => {
+  assert.equal(flow.manifest.states.review.without_person, undefined);
+  assert.deepEqual(handedLimits(flow), []);
+  assert.deepEqual(Object.keys(flow.rules).filter((name) => name !== "always"), ["isSmallAndSimple", "wasPaid", "canBePaid"]);
+  const folder = `${import.meta.dirname}/fixtures/refund-handover`;
+  const data = mkdtempSync(join(tmpdir(), "flows-"));
+  t.after(() => rmSync(data, { recursive: true, force: true }));
+  const walked = await walkFlow({ definition: marked, walks: readWalks(folder), connections: sandboxConnections(data) });
+  assert.deepEqual([walked.passed, walked.problems], [true, []]);
+  assert.equal(walked.walks.filter(({ name }) => name.startsWith("Handed over")).length, 3);
+});
+
 test("a handed-over refund is one more thing to accept before publishing", () => {
-  assert.deepEqual(handedLimits(flow), [{ from: "review", to: "pay_small", rule: "isSmall", handed_over: true }, { from: "review", to: "pay_out", rule: "isSmall", handed_over: true }]);
+  assert.deepEqual(handedLimits(marked), [{ from: "review", to: "pay_small", rule: "isSmall", handed_over: true }, { from: "review", to: "pay_out", rule: "isSmall", handed_over: true }]);
 });
 
 test("two versions of the flow share the one-at-a-time guard", async (t) => {
@@ -209,7 +238,7 @@ test("two versions of the flow share the one-at-a-time guard", async (t) => {
 });
 
 test("a refund whose time ran out while it waited for its turn isn't paid afterwards", async (t) => {
-  const quick = defineFlow(structuredClone(flow.manifest), { ...flow, rules: { isSmallAndSimple: flow.rules.isSmallAndSimple, wasPaid: flow.rules.wasPaid, canBePaid: flow.rules.canBePaid, isSmall: flow.rules.isSmall, approvedByItself: flow.rules.approvedByItself }, tools: { ...flow.tools, "refund.pay": { ...flow.tools["refund.pay"], time_limit: "1s" } } });
+  const quick = defineFlow(structuredClone(flow.manifest), { ...flow, rules: { isSmallAndSimple: flow.rules.isSmallAndSimple, wasPaid: flow.rules.wasPaid, canBePaid: flow.rules.canBePaid }, tools: { ...flow.tools, "refund.pay": { ...flow.tools["refund.pay"], time_limit: "1s" } } });
   let release;
   const held = new Promise((done) => (release = done));
   const slow = (payments) => ({ ...payments, refund: async (refund) => (await held, payments.refund(refund)) });
@@ -374,7 +403,7 @@ const webFor = (engine) => {
 };
 
 test("a handover ends when the request it was given for is sent back and asked again", async (t) => {
-  const { engine, begin, press, paid } = await setUp(t, "changed mind", flow, undefined, "hand_over");
+  const { engine, begin, press, paid } = await setUp(t, "changed mind", marked, undefined, "hand_over");
   // 800 euro is not small, so the run still waits for the manager after they handed it over.
   const asker = { ...clerk, id: "clerk-1" };
   let run = await press(await begin(), "send", { order_id: "1005", amount: eur(80000), reason: "changed mind" }, asker);
@@ -392,13 +421,13 @@ test("a handover ends when the request it was given for is sent back and asked a
   assert.deepEqual(paid(), []);
   assert.deepEqual([run.handed_by, run.handed_permissions], [null, null]);
   const { view } = engine.show(run.id, manager);
-  assert.equal(view.handed_over, false);
+  assert.equal("handed_over" in view, false);
   // The manager may hand over again, now that they see the new request.
   assert.ok(view.actions.some(({ name }) => name === "hand_over"));
 
   // The history says what was forgotten, and that the handover ended with it.
   const move = engine.history(run.id).findLast(({ kind, from_state }) => kind === "move" && from_state === "request");
-  assert.deepEqual(move.input, { forgot: ["sent_back", "review", "pay_small"], handover_ended: true });
+  assert.deepEqual(move.input, { forgot: ["sent_back", "review", "pay_small"], handover_ended: "forgot" });
   const opened = webFor(engine);
   const told = (await opened(run, manager)).history.find(({ id }) => id === move.id).text;
   assert.equal(told, 'Went to "Look up the order". What "Send it back", "Approve this refund?", "Pay it back" gave before no longer counts. The run no longer goes on without a person: the handover covered what was forgotten.');
@@ -417,7 +446,7 @@ test("a handover ends when the request it was given for is sent back and asked a
 });
 
 test("a handover given before the request stays when the first request comes in", async (t) => {
-  const { engine, begin, press, paid } = await setUp(t, "changed mind", flow, undefined, "hand_over");
+  const { engine, begin, press, paid } = await setUp(t, "changed mind", marked, undefined, "hand_over");
   // Whoever owns the flow and may approve hands the run over while it still waits for the request.
   const both = { id: "kim", permissions: ["refunds:support", "refunds:approve"] };
   let run = await begin();
@@ -541,7 +570,7 @@ test("the lists of runs say what each run is about, to the people who gave it or
 });
 
 test("a handover given after a send-back, by someone the run doesn't wait for, is refused", async (t) => {
-  const { engine, begin, press, paid } = await setUp(t, "changed mind", flow, undefined, "hand_over");
+  const { engine, begin, press, paid } = await setUp(t, "changed mind", marked, undefined, "hand_over");
   const asker = { ...clerk, id: "clerk-1" };
   let run = await press(await begin(), "send", { order_id: "1005", amount: eur(80000), reason: "changed mind" }, asker);
   run = await press(run, "send_back");
@@ -559,7 +588,7 @@ test("a handover given after a send-back, by someone the run doesn't wait for, i
 });
 
 test("a handover given before any request ends when the request it let through is sent back", async (t) => {
-  const { engine, begin, press, paid } = await setUp(t, "changed mind", flow, undefined, "hand_over");
+  const { engine, begin, press, paid } = await setUp(t, "changed mind", marked, undefined, "hand_over");
   const asker = { ...clerk, id: "clerk-1" };
   const both = { id: "kim", permissions: ["refunds:support", "refunds:approve"] };
   let run = await begin();
@@ -574,7 +603,7 @@ test("a handover given before any request ends when the request it let through i
   assert.equal(run.state, "review");
   assert.deepEqual(paid(), []);
   assert.equal(run.handed_by, null);
-  assert.equal(engine.history(run.id).findLast(({ kind, from_state }) => kind === "move" && from_state === "request").input.handover_ended, true);
+  assert.equal(engine.history(run.id).findLast(({ kind, from_state }) => kind === "move" && from_state === "request").input.handover_ended, "forgot");
 });
 
 test("what a run is about reads the same before and after the first choice, and stays as a person saw it", async (t) => {
@@ -602,7 +631,7 @@ test("what a run is about reads the same before and after the first choice, and 
 });
 
 test("a handover given at the asker's step after a send-back is refused, also from someone that step waits for", async (t) => {
-  const { engine, begin, press, paid } = await setUp(t, "changed mind", flow, undefined, "hand_over");
+  const { engine, begin, press, paid } = await setUp(t, "changed mind", marked, undefined, "hand_over");
   const asker = { ...clerk, id: "clerk-1" };
   // dee may ask and approve, so the asker's step waits for dee too, and shows the old request.
   const dee = { id: "dee", permissions: ["refunds:request", "refunds:approve"] };
@@ -622,7 +651,7 @@ test("a handover given at the asker's step after a send-back is refused, also fr
 });
 
 test("someone who may ask and approve hands over right after the start, and their small request pays by itself", async (t) => {
-  const { engine, paid } = await setUp(t, "changed mind", flow, undefined, "hand_over");
+  const { engine, paid } = await setUp(t, "changed mind", marked, undefined, "hand_over");
   const dee = { id: "dee", permissions: ["refunds:request", "refunds:approve"] };
   let run = await engine.start({ flow: "refund.request", version: "1.0.0", input: {}, user: dee });
   run = await engine.handOver({ run: run.id, step: run.step, code: engine.show(run.id, dee).code, user: dee });
