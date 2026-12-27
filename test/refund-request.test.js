@@ -251,7 +251,7 @@ test("a value the view showed already is no correction, also when the model has 
   const { always, ...rules } = flow.rules;
   const { approval } = flow.views;
   const manifest = structuredClone(flow.manifest);
-  manifest.lines.push({ from: "review", to: "sort_reason", who: "refunds:approve", action: "read_again" });
+  manifest.lines.push({ from: "review", to: "sort_reason", permission: "refunds:approve", action: "read_again" });
   const twice = defineFlow(manifest, { tools: flow.tools, rules, views: { ...flow.views, approval: { ...approval, actions: { ...approval.actions, read_again: {} } } } });
   const { world, engine, ask, press, value } = await setUp(t, "other", twice);
   const corrected = await press(await ask("1004", eur(9000)), "correct", { kind: "damaged" });
@@ -599,4 +599,35 @@ test("what a run is about reads the same before and after the first choice, and 
   assert.deepEqual(engine.show(run.id, manager).view.about, []);
   assert.ok(!JSON.stringify(engine.show(run.id, manager).view).includes("1004"));
   assert.deepEqual(engine.show(run.id, asker).view.about, [{ name: "order_id", label: "Order", value: "1004" }]);
+});
+
+test("a handover given at the asker's step after a send-back is refused, also from someone that step waits for", async (t) => {
+  const { engine, begin, press, paid } = await setUp(t, "changed mind", flow, undefined, "hand_over");
+  const asker = { ...clerk, id: "clerk-1" };
+  // dee may ask and approve, so the asker's step waits for dee too, and shows the old request.
+  const dee = { id: "dee", permissions: ["refunds:request", "refunds:approve"] };
+  let run = await press(await begin(), "send", { order_id: "1005", amount: eur(80000), reason: "changed mind" }, asker);
+  run = await press(run, "send_back");
+  const shown = engine.show(run.id, dee);
+  assert.deepEqual([run.state, shown.view.group], ["request", "for_you"]);
+  // The run has been at the approver's step, and isn't there now. What dee would give away is
+  // a choice on a request that is still to come.
+  assert.ok(!shown.view.actions.some(({ name }) => name === "hand_over"));
+  await assert.rejects(engine.handOver({ run: run.id, step: run.step, code: shown.code, user: dee }), { code: "not_allowed" });
+  run = await press(run, "send", { order_id: "1004", amount: eur(4900), reason: "I just don't like it" }, asker);
+  assert.deepEqual([run.state, run.handed_by, paid()], ["review", null, []]);
+  // At the approver's step dee sees the new request, and may hand it over.
+  run = await engine.handOver({ run: run.id, step: run.step, code: engine.show(run.id, dee).code, user: dee });
+  assert.deepEqual([run.state, paid()], ["done", [["1004", eur(4900)]]]);
+});
+
+test("someone who may ask and approve hands over right after the start, and their small request pays by itself", async (t) => {
+  const { engine, paid } = await setUp(t, "changed mind", flow, undefined, "hand_over");
+  const dee = { id: "dee", permissions: ["refunds:request", "refunds:approve"] };
+  let run = await engine.start({ flow: "refund.request", version: "1.0.0", input: {}, user: dee });
+  run = await engine.handOver({ run: run.id, step: run.step, code: engine.show(run.id, dee).code, user: dee });
+  // The line of the history where it was handed over is kept on the run.
+  assert.equal(run.handed_note, engine.history(run.id).find(({ name }) => name === "hand_over").id);
+  run = await engine.act({ run: run.id, step: run.step, action: "send", data: { order_id: "1004", amount: eur(4900), reason: "I don't need it." }, code: engine.show(run.id, dee).code, user: dee });
+  assert.deepEqual([run.state, paid()], ["done", [["1004", eur(4900)]]]);
 });
