@@ -5,8 +5,9 @@
   "title": "Refund",
   "description": "A small flow for the engine's tests.",
   "input": { "order_id": "string", "amount": "money", "note": "text?" },
-  "starts": ["clerk"],
-  "owner": "operator",
+  "permissions": { "refunds:request": "ask for a refund", "refunds:approve": "approve a refund", "refunds:support": "help with a stuck refund" },
+  "starts": ["refunds:request"],
+  "owner": "refunds:support",
   "start": "look_up",
   "states": {
     "look_up": { "type": "work", "title": "Look up the order", "tool": "orders.find", "takes": { "order_id": "input.order_id" } },
@@ -25,10 +26,10 @@
   "lines": [
     { "from": "look_up", "to": "pay_out", "who": "system", "rule": "isSmall", "limit_exception": true },
     { "from": "look_up", "to": "review", "who": "system", "rule": "isKnown" },
-    { "from": "review", "to": "pay_out", "who": "manager", "action": "approve" },
-    { "from": "review", "to": "rejected", "who": "manager", "action": "reject" },
-    { "from": "review", "to": "review", "who": "manager", "action": "change" },
-    { "from": "review", "to": "cool_off", "who": "manager", "action": "later" },
+    { "from": "review", "to": "pay_out", "who": "refunds:approve", "action": "approve" },
+    { "from": "review", "to": "rejected", "who": "refunds:approve", "action": "reject" },
+    { "from": "review", "to": "review", "who": "refunds:approve", "action": "change" },
+    { "from": "review", "to": "cool_off", "who": "refunds:approve", "action": "later" },
     { "from": "pay_out", "to": "done", "who": "system", "rule": "always" }
   ]
 }

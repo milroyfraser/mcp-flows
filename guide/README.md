@@ -7,7 +7,7 @@ Flows an AI follows, step by step. A step can stop for a person where the flow s
 3. [Writing a flow](03-writing-a-flow.md): steps, lines, and where it ends.
 4. [Asking a person](04-asking-a-person.md): cards, choices, and choices that can't be undone.
 5. [Running and waiting](05-running-and-waiting.md): runs, time limits, and events.
-6. [Who may do what](06-who-may-do-what.md): roles and signing in.
+6. [Who may do what](06-who-may-do-what.md): permissions and signing in.
 7. [Testing a flow](07-testing-a-flow.md): walks, and every path checked.
 8. [Sharing a flow](08-sharing-a-flow.md): a flow as a template, and what a fingerprint proves.
 9. [Flows that improve](09-flows-that-improve.md): the idea, and the rule that keeps it honest.
