@@ -136,8 +136,11 @@ test("the refund example takes the order at the start, so a second ask opens the
   // The person changes their mind about the order: the proposal says what the run is about now.
   engine.propose({ run: first.id, step: first.step, action: "send", data: { order_id: "1005" }, user: clerk });
   assert.equal((await begin({ order_id: "1005" })).id, first.id);
-  // So 1004 is free again, here for the run that started without an order.
-  engine.propose({ run: blank.id, step: blank.step, action: "send", data: { order_id: "1004" }, user: clerk });
-  // The press keeps it: the run is about 1005 from then on.
+  // Until the press, the run holds both orders, so no second run can take either.
+  assert.throws(() => engine.propose({ run: blank.id, step: blank.step, action: "send", data: { order_id: "1004" }, user: clerk }), { code: "already_open" });
+  assert.equal((await begin({ order_id: "1004" })).id, first.id);
+  // The press settles it: the run is about 1005, and 1004 is free again.
   await engine.act({ run: first.id, step: first.step, action: "send", data: { order_id: "1005", amount: eur(7000), reason: "I changed my mind." }, code: engine.show(first.id, clerk).code, user: clerk }).catch(() => {});
+  assert.equal(engine.run(first.id).unique_key, '["1005"]');
+  engine.propose({ run: blank.id, step: blank.step, action: "send", data: { order_id: "1004" }, user: clerk });
 });

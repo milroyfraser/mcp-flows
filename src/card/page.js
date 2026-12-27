@@ -89,7 +89,7 @@
       const result = await call("flows_open", { run });
       // Someone pressed a button while this was on its way.
       if (held.busy || held.view.run !== run || held.view.step !== step) return;
-      held.checking = false;
+      if (held.checking) Object.assign(held, { checking: false, notice: "" });
       if (take(result)) draw();
       else if (!left(result)) draw();
     } catch {
@@ -118,15 +118,18 @@
     }
     held.busy = false;
     draw();
-    if (outdated) await refresh();
+    // A card that came in while the press was on its way still has to be checked.
+    if (outdated || held.checking) await refresh();
   }
 
   // Lets the model know what happened, in the words meant for it. The code stays here.
   // Then it says in the chat what the person did, so the assistant answers without being asked.
   // A client that knows neither says no, and the card goes on.
-  async function tell(result, action) {
-    await ask("ui/update-model-context", { content: result.content }).catch(() => {});
-    ask("ui/message", { role: "user", content: { type: "text", text: `I pressed "${action.label}" on the card.` } }).catch(() => {});
+  function tell(result, action) {
+    const said = { type: "text", text: `I pressed "${action.label}" on the card.` };
+    ask("ui/update-model-context", { content: result.content }).catch(() => {});
+    // MCP Apps writes the content as one block. A client that wants a list gets a list.
+    ask("ui/message", { role: "user", content: said }).catch(() => ask("ui/message", { role: "user", content: [said] }).catch(() => {}));
   }
 
   /* ---------- Values ---------- */
