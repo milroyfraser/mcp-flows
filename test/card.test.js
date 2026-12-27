@@ -96,14 +96,17 @@ async function open(first, answer) {
   const time = clock();
   let hear = null;
   let busy = 0;
+  const said = [];
   const tell = (message) => hear({ source: window.parent, data: { jsonrpc: "2.0", ...message } });
   const window = {
     addEventListener: (_, work) => (hear = work),
     parent: {
       postMessage({ id, method, params }) {
         if (method === "ui/initialize") return queueMicrotask(() => tell({ id, result: { hostCapabilities: {} } }));
+        // What the card says to the model and in the chat is kept, and answered at once.
+        if (method === "ui/update-model-context" || method === "ui/message") return void (said.push([method, params]), queueMicrotask(() => tell({ id, result: {} })));
         const reply = method === "tools/call" && answer(params);
-        if (reply) (busy++, reply.then((result) => tell({ id, result })).finally(() => busy--));
+        if (reply) (busy++, reply.then((result) => tell({ id, result }), () => tell({ id, error: { code: -32000, message: "The server didn't answer." } })).finally(() => busy--));
       },
     },
   };
@@ -118,6 +121,7 @@ async function open(first, answer) {
   await idle();
   return {
     time,
+    said,
     tell,
     idle,
     button: (label) => page.root.find((one) => one.tag === "button" && one.textContent === label),
@@ -257,7 +261,8 @@ test("a choice that can't be undone is pressed the same way", async () => {
   const view = { run: "r-1", step: 1, flow: "Close an account", state: "pay_out", title: "How is the rest paid out?", status: "waiting", fields: [], problem: null };
   view.actions = [{ name: "pay_out", label: "Pay out", fields: [{ name: "way", label: "Way", type: ["Bank", "Voucher"] }], final: true, blocked: false }];
   const sent = [];
-  const card = await open({ content: [], structuredContent: { view }, _meta: { [CODE]: "code-1" } }, ({ name, arguments: input }) => void (name === "flows_press" && sent.push(input)));
+  const result = { content: [], structuredContent: { view }, _meta: { [CODE]: "code-1" } };
+  const card = await open(result, ({ name, arguments: input }) => (name === "flows_open" ? Promise.resolve(result) : void (name === "flows_press" && sent.push(input))));
   assert.equal(card.note(), `"Pay out" can't be undone. Press and hold, or press twice.`);
 
   press(card, "Bank");
@@ -275,7 +280,9 @@ test("a choice that can't be undone is pressed the same way", async () => {
 async function shown(fields, actions, draft = null) {
   const view = { run: "r-1", step: 1, flow: "Write a post", state: "check", title: "Ready?", status: "waiting", fields, problem: null, actions, draft };
   const sent = [];
-  const card = await open({ content: [], structuredContent: { view } }, ({ name, arguments: input }) => void (name === "flows_press" && sent.push(input)));
+  const result = { content: [], structuredContent: { view } };
+  // The server says the run is where the card thinks it is. A press is only kept.
+  const card = await open(result, ({ name, arguments: input }) => (name === "flows_open" ? Promise.resolve(result) : void (name === "flows_press" && sent.push(input))));
   return { card, sent };
 }
 
@@ -355,4 +362,26 @@ test("a button that is switched off says why", async () => {
   assert.equal(card.note(), `"Approve" isn't possible as things stand.`);
   press(card, "Approve");
   assert.deepEqual(sent, []);
+});
+
+test("a card that is shown again asks where the run is, and its buttons wait for the answer", async () => {
+  const { first, call, card: before } = await setUp();
+  // The person approves on the card. The chat is told, in their name, so the assistant answers.
+  press(before, "Approve", HOLD);
+  await before.idle();
+  assert.deepEqual(before.said.map(([method]) => method), ["ui/update-model-context", "ui/message"]);
+  assert.deepEqual(before.said[1][1], { role: "user", content: { type: "text", text: 'I pressed "Approve" on the card.' } });
+
+  // Later the client shows the old chat again, with the first answer it kept. The run has ended,
+  // so the card draws that and offers nothing to press.
+  const again = await open(first, call);
+  assert.equal(again.button("Approve"), null);
+
+  // A client that can't reach the server: the old buttons are drawn, switched off, with the reason.
+  const cut = await open(first, ({ name }) => (name === "flows_open" ? Promise.reject(new Error("no")) : undefined));
+  assert.equal(cut.button("Approve").disabled, true);
+  assert.match(cut.text(), /couldn't check where the run is now/);
+  // And one that never answers: the buttons stay off while the card waits.
+  const silent = await open(first, () => undefined);
+  assert.equal(silent.button("Approve").disabled, true);
 });
