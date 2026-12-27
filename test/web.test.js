@@ -178,8 +178,10 @@ test("a person sees only their own runs and the ones that wait for them", async 
   assert.deepEqual(await groups(manager), [["acted", [], []]]);
   const looked = await ask(manager, "GET", `/runs/${id}`);
   assert.deepEqual([looked.status, looked.view.group, looked.view.status, looked.full], [200, "acted", "ended", true]);
-  // What went in and out of the steps is not theirs to read.
-  assert.ok(!looked.history.some((entry) => "input" in entry || "output" in entry));
+  // They keep what they saw when they chose: the steps up to their press, and none after it.
+  const at = looked.history.findIndex(({ text }) => text === 'ben chose "Approve", on the view.');
+  assert.ok(looked.history.slice(0, at + 1).every((entry) => "input" in entry));
+  assert.ok(at > 0 && at < looked.history.length - 1 && !looked.history.slice(at + 1).some((entry) => "input" in entry || "output" in entry));
   // How it ended is for the person who started it too.
   assert.deepEqual(await groups(clerk), [["finished", [], []]]);
   const ended = await ask(clerk, "GET", `/runs/${id}`);
