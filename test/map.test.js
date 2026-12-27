@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defineFlow, limitExceptions, loadFlow, mapProblems, publicPart } from "../src/index.js";
 import manifest from "./fixtures/refund/flow.json" with { type: "json" };
-import { cards, rules, tools } from "./fixtures/refund/index.js";
+import { views, rules, tools } from "./fixtures/refund/index.js";
 
 // The problems after one change to a sound flow.
 function problemsAfter(change) {
-  const parts = { manifest: structuredClone(manifest), tools: Object.fromEntries(Object.entries(tools).map(([name, tool]) => [name, { ...tool, labels: { ...tool.labels } }])), rules: { ...rules, always: () => true }, cards: { approval: { ...cards.approval, actions: { ...cards.approval.actions } } } };
+  const parts = { manifest: structuredClone(manifest), tools: Object.fromEntries(Object.entries(tools).map(([name, tool]) => [name, { ...tool, labels: { ...tool.labels } }])), rules: { ...rules, always: () => true }, views: { approval: { ...views.approval, actions: { ...views.approval.actions } } } };
   change(parts, (from, to) => parts.manifest.lines.find((line) => line.from === from && line.to === to));
   return mapProblems(parts);
 }
@@ -45,10 +45,16 @@ test("a wait has a time limit, and every name points to something", () => {
   finds(/rule that isn't there: gone/, (_, line) => (line("look_up", "review").rule = "gone"));
   finds(/rule that isn't there: toString/, (_, line) => (line("look_up", "review").rule = "toString"));
   finds(/tool that isn't there/, ({ manifest: m }) => (m.states.pay_out.tool = "gone"));
-  finds(/card that isn't there/, ({ manifest: m }) => (m.states.review.card = "gone"));
-  finds(/needs a text version/, ({ cards: c }) => delete c.approval.text);
+  // A line may say which steps' results are over. They have to be steps of this flow.
+  finds(/forgets must be a list of states/, (_, line) => (line("review", "review").forgets = ["gone"]));
+  finds(/forgets must be a list of states/, (_, line) => (line("review", "review").forgets = "look_up"));
+  finds(/forgets must be a list of states/, (_, line) => (line("review", "review").forgets = []));
+  // A flow file from before views.
+  finds(/review: "card" isn't a part of the format\./, ({ manifest: m }) => ((m.states.review.card = m.states.review.view), delete m.states.review.view));
+  finds(/view that isn't there/, ({ manifest: m }) => (m.states.review.view = "gone"));
+  finds(/needs a text version/, ({ views: v }) => delete v.approval.text);
   finds(/action approve on review leads nowhere/, ({ manifest: m }) => m.lines.splice(2, 1));
-  finds(/needs an action its card has/, (_, line) => (line("review", "pay_out").action = "agree"));
+  finds(/needs an action its view has/, (_, line) => (line("review", "pay_out").action = "agree"));
   finds(/"tme_limit" isn't a part/, ({ manifest: m }) => (m.states.review.tme_limit = "3d"));
   finds(/built in/, ({ manifest: m }) => (m.states.cancelled = { type: "end", title: "x" }));
   finds(/key or a token/, ({ manifest: m }) => (m.description = `sk_test_${"a".repeat(24)}`));
@@ -138,7 +144,7 @@ test("a prompt tool only reads, has checked examples with an owner, and keeps lo
   for (const passMark of [0, 1.1, "0.9", null]) finds(/passMark is the part/, prompt({ passMark }));
 });
 
-test("each field a tool or card gets comes from a real place, in its type", () => {
+test("each field a tool or view gets comes from a real place, in its type", () => {
   finds(/doesn't say where "order_id"/, ({ manifest: m }) => delete m.states.look_up.takes.order_id);
   finds(/which isn't there/, ({ manifest: m }) => (m.states.look_up.takes.order_id = "input.gone"));
   finds(/another type/, ({ manifest: m }) => (m.states.look_up.takes.order_id = "input.amount"));
@@ -150,8 +156,8 @@ test("a required field always has a value by the time it's needed", () => {
   // Only "change" gives an amount, and a run can be approved without it.
   finds(/pay_out needs "amount"/, ({ manifest: m }) => (m.states.pay_out.takes.amount = "review.amount"));
   // Reached only by an action that gives the field, so it's always there.
-  const told = (shape) => ({ manifest: m, tools: t, cards: c }, line) => {
-    c.approval.actions.reject = shape;
+  const told = (shape) => ({ manifest: m, tools: t, views: v }, line) => {
+    v.approval.actions.reject = shape;
     t["customer.tell"] = { ...t["orders.find"], connections: [], input: { reason: "text" } };
     m.states.tell = { type: "work", title: "Tell the customer", tool: "customer.tell", takes: { reason: "review.reason" } };
     line("review", "rejected").to = "tell";
@@ -159,17 +165,21 @@ test("a required field always has a value by the time it's needed", () => {
   };
   assert.deepEqual(problemsAfter(told({ reason: "text" })), []);
   finds(/tell needs "reason"/, told({ reason: "text?" }));
+  // A line that forgets the step takes the value away again, so "tell" can be reached without it.
+  finds(/tell needs "reason", but a run can get there without it/, (parts, line) => (told({ reason: "text" })(parts, line), (line("review", "tell").forgets = ["review"])));
+  // Forgotten on the way back to the step, the value is there again once the run has passed it.
+  assert.deepEqual(problemsAfter((parts, line) => (told({ reason: "text" })(parts, line), (line("review", "review").forgets = ["review"]))), []);
 });
 
 test("a broken flow is refused with every problem, and odd files don't crash the check", () => {
-  assert.throws(() => defineFlow({ ...manifest, title: "", owner: "" }, { tools, rules, cards }), (error) => error.problems.length === 3);
-  assert.throws(() => defineFlow(manifest, { tools, cards, rules: { ...rules, always: () => false } }), /built in/);
+  assert.throws(() => defineFlow({ ...manifest, title: "", owner: "" }, { tools, rules, views }), (error) => error.problems.length === 3);
+  assert.throws(() => defineFlow(manifest, { tools, views, rules: { ...rules, always: () => false } }), /built in/);
   for (const odd of [null, [], {}, { states: [], lines: {} }, { states: { a: null }, lines: [null] }, { states: { a: null }, lines: [{}] }]) assert.throws(() => defineFlow(odd), { code: "flow_has_problems" });
 });
 
-test("the public part shows the map and the cards, and nothing about how the work is done", () => {
-  const shown = publicPart({ manifest, cards });
-  assert.deepEqual(shown.states.review.card.actions.reject, { reason: "text" });
+test("the public part shows the map and the views, and nothing about how the work is done", () => {
+  const shown = publicPart({ manifest, views });
+  assert.deepEqual(shown.states.review.view.actions.reject, { reason: "text" });
   assert.equal(shown.lines.length, manifest.lines.length);
   // A line names a permission, and the words for it come along.
   assert.equal(shown.permissions[shown.lines.find(({ action }) => action === "approve").who], "approve a refund");
