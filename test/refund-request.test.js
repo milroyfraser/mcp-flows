@@ -539,3 +539,64 @@ test("the lists of runs say what each run is about, to the people who gave it or
   assert.deepEqual(engine.show(back.id, manager).view.about, about);
   assert.equal(await tool(manager, "flows_runs"), `- You acted on: Ask for a refund, order 1004. Waits for someone who may ask for a refund. Run ${run.id}`);
 });
+
+test("a handover given after a send-back, by someone the run doesn't wait for, is refused", async (t) => {
+  const { engine, begin, press, paid } = await setUp(t, "changed mind", flow, undefined, "hand_over");
+  const asker = { ...clerk, id: "clerk-1" };
+  let run = await press(await begin(), "send", { order_id: "1005", amount: eur(80000), reason: "changed mind" }, asker);
+  run = await press(run, "send_back");
+  assert.equal(run.state, "request");
+  // The manager isn't waited for now, and sees nothing of what will be asked. So they can't
+  // give their choice away: the button isn't there, and a press is refused.
+  const shown = engine.show(run.id, manager);
+  assert.ok(!shown.view.actions.some(({ name }) => name === "hand_over"));
+  await assert.rejects(engine.handOver({ run: run.id, step: run.step, code: shown.code, user: manager }), { code: "not_allowed" });
+  run = await press(run, "send", { order_id: "1004", amount: eur(4900), reason: "I just don't like it" }, asker);
+  assert.equal(run.state, "review");
+  assert.deepEqual(paid(), []);
+  // Now that the run waits for them, they may.
+  assert.ok(engine.show(run.id, manager).view.actions.some(({ name }) => name === "hand_over"));
+});
+
+test("a handover given before any request ends when the request it let through is sent back", async (t) => {
+  const { engine, begin, press, paid } = await setUp(t, "changed mind", flow, undefined, "hand_over");
+  const asker = { ...clerk, id: "clerk-1" };
+  const both = { id: "kim", permissions: ["refunds:support", "refunds:approve"] };
+  let run = await begin();
+  run = await engine.handOver({ run: run.id, step: run.step, code: engine.show(run.id, both).code, user: both });
+  // Too large to go through by itself, so it waits, and another manager sends it back.
+  run = await press(run, "send", { order_id: "1005", amount: eur(80000), reason: "changed mind" }, asker);
+  assert.equal(run.state, "review");
+  run = await press(run, "send_back");
+  assert.equal(engine.run(run.id).handed_by, "kim");
+  // The handover had its round. The request that is sent again waits for a manager, however small.
+  run = await press(run, "send", { order_id: "1004", amount: eur(4900), reason: "I just don't like it" }, asker);
+  assert.equal(run.state, "review");
+  assert.deepEqual(paid(), []);
+  assert.equal(run.handed_by, null);
+  assert.equal(engine.history(run.id).findLast(({ kind, from_state }) => kind === "move" && from_state === "request").input.handover_ended, true);
+});
+
+test("what a run is about reads the same before and after the first choice, and stays as a person saw it", async (t) => {
+  let broken = false;
+  const { engine, press } = await setUp(t, "changed mind", flow, (payments) => ({ ...payments, refundsOf: (order) => (broken ? assert.fail("closed") : payments.refundsOf(order)) }));
+  const asker = { ...clerk, id: "clerk-1" };
+  // The order came with the start. It has the label of the view that asks for it.
+  let run = await engine.start({ flow: "refund.request", version: "1.0.0", input: { order_id: "1005" }, user: asker });
+  const first = [{ name: "order_id", label: "Order", value: "1005" }];
+  assert.deepEqual(engine.show(run.id, asker).view.about, first);
+  run = await press(run, "send", { order_id: "1005", amount: eur(80000), reason: "changed mind" }, asker);
+  assert.deepEqual(engine.show(run.id, asker).view.about, first);
+  assert.deepEqual(engine.show(run.id, manager).view.about, first);
+
+  // The manager sends it back. The asker then names another order, and the look-up fails, so
+  // the run never comes back to the manager. They saw order 1005, and are told nothing of 1004.
+  run = await press(run, "send_back");
+  assert.deepEqual(engine.show(run.id, manager).view.about, first);
+  broken = true;
+  run = await press(run, "send", { order_id: "1004", amount: eur(4900), reason: "changed mind" }, asker);
+  assert.equal(run.state, "needs_person");
+  assert.deepEqual(engine.show(run.id, manager).view.about, []);
+  assert.ok(!JSON.stringify(engine.show(run.id, manager).view).includes("1004"));
+  assert.deepEqual(engine.show(run.id, asker).view.about, [{ name: "order_id", label: "Order", value: "1004" }]);
+});
