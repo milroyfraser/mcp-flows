@@ -26,7 +26,7 @@ const connections = {
 // It only knows one word, so the preview needs no Ollama.
 const { address } = await pretendOllama({ answer: ({ reason }) => ({ kind: /broken/i.test(reason) ? "damaged" : "other" }) });
 const engine = createEngine({ store: openStore({ environment: "sandbox" }), flows: await Promise.all(["flows/publish-post", "flows/sign-up", "flows/refund-request", "test/fixtures/refund"].map((path) => loadFlow(join(folder, path)))), environment: { name: "sandbox", connections, ollama: address } });
-const user = { id: "operator", roles: ["author", "editor", "customer", "support", "clerk", "manager", "operator"] };
+const user = { id: "operator", permissions: ["posts:write", "posts:publish", "accounts:sign_up", "accounts:support", "refunds:request", "refunds:approve", "refunds:support"] };
 const mcp = createMcp({ engine, page: readCard(), userOf: () => user, onProblem: console.error });
 
 async function ask(body) {

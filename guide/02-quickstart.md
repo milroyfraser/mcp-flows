@@ -32,8 +32,9 @@ Make a folder `flows/day-off`, with this in `flow.json`. It holds the steps, the
   "title": "Ask for a day off",
   "description": "Asks a manager for a day off. Weekends need no asking.",
   "input": { "name": "string", "day": "date", "reason": "text?" },
-  "starts": ["employee"],
-  "owner": "manager",
+  "permissions": { "days_off:request": "ask for a day off", "days_off:approve": "say yes or no to a day off" },
+  "starts": ["days_off:request"],
+  "owner": "days_off:approve",
   "start": "check_day",
   "states": {
     "check_day": { "type": "work", "title": "Check the day", "tool": "day.check", "takes": { "day": "input.day" } },
@@ -50,8 +51,8 @@ Make a folder `flows/day-off`, with this in `flow.json`. It holds the steps, the
   "lines": [
     { "from": "check_day", "to": "approved", "who": "system", "rule": "isWeekend" },
     { "from": "check_day", "to": "review", "who": "system", "rule": "always" },
-    { "from": "review", "to": "approved", "who": "manager", "action": "approve" },
-    { "from": "review", "to": "refused", "who": "manager", "action": "refuse" }
+    { "from": "review", "to": "approved", "who": "days_off:approve", "action": "approve" },
+    { "from": "review", "to": "refused", "who": "days_off:approve", "action": "refuse" }
   ]
 }
 ```
@@ -112,7 +113,7 @@ Nothing is asked of you. The walks play both people.
 npm start
 ```
 
-It prints an MCP address. MCP is the standard way an AI client reaches outside services. The first time, it also makes a user called `operator`, with every role, and prints its sign-in key once. Keep that key to yourself.
+It prints an MCP address. MCP is the standard way an AI client reaches outside services. The first time, it also makes a user called `operator`, with every permission, and prints its sign-in key once. Keep that key to yourself.
 
 With Claude Code, in another terminal:
 

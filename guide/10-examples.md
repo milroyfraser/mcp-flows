@@ -24,7 +24,8 @@ At sunset the flow checks who is home, locks the doors and lowers the heating. N
   "description": "At sunset: checks who is home, locks the doors and lowers the heating.",
   "input": {},
   "starts_on": { "connection": "home", "event": "sun.set" },
-  "owner": "resident",
+  "permissions": { "home:look_after": "look after the house" },
+  "owner": "home:look_after",
   "start": "who_is_home",
   "states": {
     "who_is_home": { "type": "work", "title": "Check who is home", "tool": "presence.check" },
@@ -50,7 +51,7 @@ The map passes the loader's checks. Its tools and the `home` connection don't ex
 A customer signs up for a plan. They choose on cards, see the total with tax, and confirm once before the payment page opens:
 
 ```json
-{ "from": "summary", "to": "open_checkout", "who": "customer", "action": "go_to_payment", "rule": "orderIsReady" },
+{ "from": "summary", "to": "open_checkout", "who": "accounts:sign_up", "action": "go_to_payment", "rule": "orderIsReady" },
 ```
 
 The customer pays on the payment company's own page, so a card number never comes near the flow.
@@ -69,7 +70,7 @@ A clerk asks for a refund. A small one with a simple reason is paid at once. A m
 ```json
 { "from": "sort_reason", "to": "pay_small", "who": "system", "rule": "isSmallAndSimple", "limit_exception": true },
 { "from": "sort_reason", "to": "review", "who": "system", "rule": "always" },
-{ "from": "review", "to": "pay_out", "who": "manager", "action": "approve", "rule": "canBePaid" },
+{ "from": "review", "to": "pay_out", "who": "refunds:approve", "action": "approve", "rule": "canBePaid" },
 ```
 
 The first line is the declared limit: under 50 euro for the whole order. A small local model reads the reason and gives one of five words. Code decides what those words may do.
@@ -80,6 +81,6 @@ The manager's step is marked with `"without_person": { "action": "approve", "whe
 
 **Not built yet.**
 
-A flow over several days with two roles. The manager confirms the start date and the equipment. The new person fills in their details on their first day. Each waits for the other, and each sees only their own buttons.
+A flow over several days with two permissions. The manager confirms the start date and the equipment. The new person fills in their details on their first day. Each waits for the other, and each sees only their own buttons.
 
-The closest built examples: `flows/refund-request` has two roles, a clerk and a manager. `flows/failed-payment` waits three days.
+The closest built examples: `flows/refund-request` has two people, one who asks and a manager who approves. `flows/failed-payment` waits three days.
