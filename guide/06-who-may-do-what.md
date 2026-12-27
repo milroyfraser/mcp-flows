@@ -111,3 +111,7 @@ A client can't yet ask for a token with fewer scopes than the person holds. That
 ## Runs with no person
 
 A run that an event started has nobody behind it. It runs under a name with no permission, such as `event:payments`, so it can never press a person's button. When it gets stuck, someone with the `owner` permission helps.
+
+## Data from before permissions
+
+Flows used to name roles. A flow file in that form is refused, and so is a flow that was published in it. There is no way to carry such data over: set the data folder aside and start fresh.

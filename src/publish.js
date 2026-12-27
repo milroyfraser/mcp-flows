@@ -105,7 +105,13 @@ export async function loadPublished({ home, store }) {
   for (const one of store.published()) {
     const place = placeOf(home, one);
     if (!existsSync(place) || fingerprint(place) !== one.fingerprint) throw new Refusal(409, "published_changed", `The files of ${one.flow} ${one.version} aren't the ones that were tested.`);
-    definitions.push(await loadFlow(place));
+    try {
+      definitions.push(await loadFlow(place));
+    } catch (error) {
+      // A copy from before the flow file changed. It can't be edited or published again, so the
+      // only way on is a fresh start.
+      throw new Refusal(409, "published_outdated", `${one.flow} ${one.version} was published in an older form of the flow file:\n${error.message}\nSet the data folder aside to start fresh, then publish again.`);
+    }
   }
   return definitions;
 }
