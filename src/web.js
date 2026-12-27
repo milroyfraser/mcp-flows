@@ -100,7 +100,8 @@ export function createWeb({ engine, onProblem = () => {} }) {
     const placeOf = (full) => (state) => {
       const { type } = own(states, state) ?? {};
       const whos = [...new Set(definition?.manifest.lines.filter((line) => line.from === state && line.action !== undefined).map(({ who }) => who) ?? [])];
-      if (full || type !== "wait" || whos.some((permission) => user.permissions.includes(permission))) return `to "${titleOf(state)}"`;
+      // A step that waits for nobody, only for its time, is nobody's question.
+      if (full || type !== "wait" || !whos.length || whos.some((permission) => user.permissions.includes(permission))) return `to "${titleOf(state)}"`;
       return `on to wait for someone who may ${whos.map((permission) => definition.manifest.permissions[permission]).join(" or ")}`;
     };
     // The steps a move forgot, by their titles. Someone who doesn't see the steps reads only that there were some.

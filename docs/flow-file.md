@@ -63,7 +63,7 @@ About `forgets`:
 - It belongs to lines only. A state's `on_timeout` can't forget. Let it lead to a `work` state, and put `forgets` on the line after that.
 - The check follows the lines. A forgotten state has no value until the run has passed it again. A state that can be reached before that, and takes a value from it, needs a second place in `takes` or a type that may be left out.
 - The run's history names the states a move forgot.
-- A handover ends when a line forgets the state the run was at when it was handed over. The run then asks a person at its marked steps again, and can be handed over again.
+- A handover ends when a line forgets the state the run was at when it was handed over, or a marked state the run has been at since. The run then asks a person at its marked steps again, and can be handed over again.
 
 The first line in the file that fits is followed. If none fits, the run goes to `needs_person`.
 
