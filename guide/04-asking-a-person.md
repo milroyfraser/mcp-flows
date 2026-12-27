@@ -40,7 +40,7 @@ actions: { approve: {}, refuse: { why: "text" } },
 Each button needs a line in the map that says who may press it and where it leads:
 
 ```json
-{ "from": "review", "to": "refused", "who": "days_off:approve", "action": "refuse" }
+{ "from": "review", "to": "refused", "permission": "days_off:approve", "action": "refuse" }
 ```
 
 A person without the permission `days_off:approve` doesn't get the button. If they try anyway, the server refuses.
@@ -113,8 +113,8 @@ isSmall: ({ request: { amount }, look_up, pay_small }) => underLimit({ amount },
 The choice has two lines, each with a rule. The first is only for an approval that nobody gave. The second is the one a manager's press takes:
 
 ```json
-{ "from": "review", "to": "pay_small", "who": "refunds:approve", "action": "approve", "rule": "approvedByItself" },
-{ "from": "review", "to": "pay_out", "who": "refunds:approve", "action": "approve", "rule": "canBePaid" },
+{ "from": "review", "to": "pay_small", "permission": "refunds:approve", "action": "approve", "rule": "approvedByItself" },
+{ "from": "review", "to": "pay_out", "permission": "refunds:approve", "action": "approve", "rule": "canBePaid" },
 ```
 
 The mark's rule and the rule on one of these lines must both say yes. So on a run that was handed over, a refund under 50 euro that can be paid is paid without the manager. A larger one waits for the manager, who can still approve it by hand.
@@ -138,8 +138,9 @@ A step without the mark always asks. No setting switches that off.
 - Only someone who could make every marked choice themselves can give them away. The run then makes only the choices of the permissions that person held.
 - On a run that was handed over, a choice that leads back to a marked step is final too, because nobody stands between it and what follows.
 - From then on, each marked step makes its choice and goes on. A rule on that choice still has the last word: when it says no, the step asks a person after all.
-- A person hands over what they see. So the run has to wait for them. There is one exception: before a run has come to a marked step, there is nothing to see yet, and someone with a part in the run may let its first round go on without them.
-- A handover covers what the person saw. It ends when the run takes a line that [forgets](03-writing-a-flow.md#going-back) the step the run was at when it was handed over, or a marked step the run has been at since. What was decided on is gone, and what comes in its place is new. The run then asks a person again, and can be handed over again by the person it waits for. In the refund example, a request that was sent back and is sent again waits for a manager, however small it is. That holds whether the handover was given at the manager's step or before the first request.
+- A person hands over what they see. So the run has to be at a marked step and wait for them. There is one exception: before a run has come to a marked step, there is no request to see yet, and someone with a part in the run may let its first round go on without them.
+- A handover covers one request: the one the person saw, or the first one when none was there yet. So it lets each marked step pass once. When the run comes back to a marked step, the handover is over, and the run asks a person again. It can then be handed over again by the person it waits for. A line that [forgets](03-writing-a-flow.md#going-back) the step ends it even sooner. In the refund example, a request that was sent back and is sent again waits for a manager, however small it is.
+- The person's own press is the one exception. When the manager who handed over changes the amount themselves, the run may go on: they saw what they chose, and that press needs the view.
 - Other people's choices on the run don't end a handover. A flow with two approvers still goes on for the one who handed over.
 - The run's history keeps who handed over, when, which steps and for which permissions. It also says when the handover ended.
 

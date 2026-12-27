@@ -20,6 +20,20 @@ There are three ways.
 
 Both doors work on the same runs. You can start in a chat and finish on the web page.
 
+**One sentence, one view.** A person often says everything at once: "Refund 120 euro for order 1004, it arrived broken." When a flow starts at a step that waits for a person, its start tool also takes the values of that step's choices, under `propose`:
+
+```json
+{ "propose": { "send": { "order_id": "1004", "amount": { "cents": 12000, "currency": "EUR" }, "reason": "It arrived broken." } } }
+```
+
+The run starts and the view shows the values at once. Nothing is chosen: the person still presses. You write nothing for this. The engine builds the tool's input from the flow.
+
+- The values are checked as `flows_propose` checks them. A part is fine. When a value is refused, no run is started.
+- The values are named by the choice, so the flow's input and a choice can both have an `order_id`.
+- When the person already has an open run for the same thing, they get that run, with the values proposed on it. When that run has left its first step, it comes back as it is, and the AI client is told that the values were not proposed. A value that doesn't fit is refused, as on a new run.
+- Only someone who may make the first step's choice gets `propose` on their start tool.
+- A flow that starts at a tool's step has a start tool as before.
+
 ## One open run for one thing
 
 A person asks for the same thing twice: in a new chat, or the next day. Without a rule, that is two runs.
@@ -34,6 +48,7 @@ Then the same person has one open run for one order.
 
 - **At the start.** When the named fields are in the flow's input, a second start makes no new run. The person gets the open run back, where they left it, and is told so. `flows/sign-up` does this with `"unique": ["email"]`.
 - **At a later step.** `flows/refund-request` takes the order at the start when the person names it: "I want a refund for order 1004" opens the run that is there. When they don't, the order arrives at the first view. The check then runs when the value is proposed and when it is pressed. The answer names the open run: "There's already an open run for this: … Open that one and go on with it, or cancel one of the two."
+- **For each person.** One person can't have two open runs for the same order. Two people can each have one, and neither is told about the other's. A flow that must guard the order itself does that in its own tools and rules: the refund example checks what was already paid back before it pays.
 - **`"unique": []`** means one open run for each person, whatever it is about.
 - **No `unique`** means any number of runs, as before.
 
