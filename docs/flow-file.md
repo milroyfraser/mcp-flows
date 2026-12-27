@@ -5,7 +5,7 @@ Draft of format 0.1. It can still change before the first release.
 A flow is a folder with three files:
 
 - `flow.json` is the map: the states, the lines between them, and who may move a run.
-- `index.js` is the code the map names. It exports `tools`, `rules` and `cards`.
+- `index.js` is the code the map names. It exports `tools`, `rules` and `views`.
 - `walks.json` is how the flow is tested: ways through the map, from start to end.
 
 The map holds names and places, never code or sums. `test/fixtures/refund` is a small, complete example.
@@ -32,20 +32,20 @@ The map holds names and places, never code or sums. `test/fixtures/refund` is a 
 | Type | Parts |
 | --- | --- |
 | `work` | `title`, `tool`, `takes`. Calls one tool and keeps what it gives |
-| `wait` | `title`, `time_limit`, and optionally `card`, `takes`, `on_timeout`, `without_person`. Waits for a person, or only for time |
-| `end` | `title`, and optionally `card`, `takes`. That card shows how it ended, and has no actions |
+| `wait` | `title`, `time_limit`, and optionally `view`, `takes`, `on_timeout`, `without_person`. Waits for a person, or only for time |
+| `end` | `title`, and optionally `view`, `takes`. That view shows how it ended, and has no actions |
 
 Every flow also has `needs_person` and `cancelled`. A file can't define them. A wait whose time runs out follows `on_timeout`, or goes to `needs_person` when there is none. Times look like `30s`, `10m`, `2h` or `3d`.
 
-`without_person` names one action of the state's card, such as `"approve"`. It marks a step that may go on without a person, once a person has handed the run over. The action must have nothing to fill in. A step without the mark always asks.
+`without_person` names one action of the state's view, such as `"approve"`. It marks a step that may go on without a person, once a person has handed the run over. The action must have nothing to fill in. A step without the mark always asks.
 
 It can also be `{ "action": "approve", "when": "isSmall" }`. `when` names one of the flow's rules. It is asked only when nobody is there, and it must say yes together with the rule on the action's line. A person's own press doesn't go by it. So the run can do less by itself than a person may do, never more.
 
-When a run makes the marked choice by itself, that step's data gets `without_person: true`. It is gone once the run is at that step again. Rules can read it, as `review.without_person`. `takes` can't. No card can have a field of that name.
+When a run makes the marked choice by itself, that step's data gets `without_person: true`. It is gone once the run is at that step again. Rules can read it, as `review.without_person`. `takes` can't. No view can have a field of that name.
 
 Where the marked choice can lead to a tool that can't be undone, the mark must have `when`. Whoever publishes the flow accepts that limit, as with `limit_exception`. See [Asking a person](../guide/04-asking-a-person.md#handing-over).
 
-`takes` says where each field of a tool or a card comes from: `input.amount`, or a state's own result, such as `review.amount`. A list of places means the first one that has a value.
+`takes` says where each field of a tool or a view comes from: `input.amount`, or a state's own result, such as `review.amount`. A list of places means the first one that has a value.
 
 ### Lines
 
@@ -53,11 +53,21 @@ Where the marked choice can lead to a tool that can't be undone, the mark must h
 | --- | --- |
 | `from`, `to` | The two states |
 | `who` | A permission, such as `refunds:approve`, or `system` |
-| `action` | For a person: the card's action that moves the run |
+| `action` | For a person: the view's action that moves the run |
 | `rule` | The name of a code function that reads the run's data and gives true or false. A system line must have one. `always` is built in |
 | `limit_exception` | `true` lets a system line lead to a tool that can't be undone. It needs a real rule, and the publisher has to accept it |
+| `forgets` | A list of states. When a run takes the line, what those states gave is dropped, so a second round doesn't read the first. See [Going back](../guide/03-writing-a-flow.md#going-back) |
+
+About `forgets`:
+
+- It belongs to lines only. A state's `on_timeout` can't forget. Let it lead to a `work` state, and put `forgets` on the line after that.
+- The check follows the lines. A forgotten state has no value until the run has passed it again. A state that can be reached before that, and takes a value from it, needs a second place in `takes` or a type that may be left out.
+- The run's history names the states a move forgot.
+- A handover ends when a line forgets the state the run was at when it was handed over. The run then asks a person at its marked steps again, and can be handed over again.
 
 The first line in the file that fits is followed. If none fits, the run goes to `needs_person`.
+
+A line may lead to an earlier state. A run that enters one state more than 20 times goes to `needs_person`.
 
 ### Events
 
@@ -110,9 +120,9 @@ The tool's `prompt` and its data go to the model as two separate messages. The m
 
 The sandbox runs a tool whose examples aren't checked yet. For real use, someone with the permission in `examplesOwner` must have checked every one, and the tool needs a `passMark`: the part that must be right, such as `0.9`. Publishing asks the model about every example once more. `npm run score` asks the model about each example, and prints how many answers are the same and which aren't.
 
-When a card shows a field straight from a prompt tool, and a person sends another value for it, that's kept as a new example for the owner to confirm or drop. The fields on the card and in the action need the same name for this.
+When a view shows a field straight from a prompt tool, and a person sends another value for it, that's kept as a new example for the owner to confirm or drop. The fields on the view and in the action need the same name for this.
 
-### Cards
+### Views
 
 ```js
 approval: {
@@ -123,11 +133,11 @@ approval: {
 }
 ```
 
-A card has nothing to type in. The values an action needs come from the chat: the AI client proposes them, the card shows them as label and value, and the person's press sends them. What was sent counts until it is changed. See [How a card works](../guide/13-how-a-card-works.md#values-come-from-the-chat). `labels` gives a field or a button its words. Without one, `order_id` becomes "Order id".
+A view has nothing to type in. The values an action needs come from the chat: the AI client proposes them, the view shows them as label and value, and the person's press sends them. What was sent counts until it is changed. See [How a view works](../guide/13-how-a-view-works.md#values-come-from-the-chat). `labels` gives a field or a button its words. Without one, `order_id` becomes "Order id".
 
-The file says nothing about looks. One page, `src/card/`, draws every card.
+The file says nothing about looks. One page, `src/view/`, draws every view.
 
-Every card also has a code for one person and one step. A press that can lead to a tool that can't be undone needs that code, and only the card gets it. So a model can pass on "change the amount" as text, but never "approve".
+Every view also has a code for one person and one step. A press that can lead to a tool that can't be undone needs that code, and only the view gets it. So a model can pass on "change the amount" as text, but never "approve".
 
 ### Shapes
 
@@ -164,9 +174,9 @@ The walks pass when each one ends where it says. Together they must take every l
 ## What is checked before a flow loads
 
 - Every state can be reached and can reach an end.
-- Every wait has a time limit, and every card has a text version.
+- Every wait has a time limit, and every view has a text version.
 - Every name points to something real, and every field comes from a place with the right type. A required field has a value on every way to the state that needs it.
-- Every action on a card leads somewhere.
+- Every action on a view leads somewhere.
 - Every tool that can't be undone has a person right before it, or a declared limit. Time running out can't lead to one.
 - Every prompt tool has examples, an owner for them, a model it's allowed to use, and answers that can be scored.
 - A person or an event can start it.

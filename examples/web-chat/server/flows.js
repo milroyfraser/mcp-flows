@@ -6,7 +6,7 @@ import { mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sandboxConnections } from "../../../connections/sandbox.js";
-import { readCard } from "../../../src/card.js";
+import { readView } from "../../../src/view.js";
 import { createEngine, createMcp, loadFlow, openStore, startClock } from "../../../src/index.js";
 
 const root = join(import.meta.dirname, "../../..");
@@ -18,7 +18,7 @@ export async function createFlows({ ollama, onProblem = console.error } = {}) {
   const flows = await Promise.all(folders.map((one) => loadFlow(join(root, "flows", one.name))));
   const engine = createEngine({ store: openStore({ environment: "sandbox" }), flows, environment: { name: "sandbox", connections: sandboxConnections(mkdtempSync(join(tmpdir(), "flows-web-chat-"))), ollama } });
   const stopClock = startClock(engine, { onProblem });
-  const page = readCard();
+  const page = readView();
   const mcp = createMcp({ engine, page, userOf: () => USER, onProblem });
 
   // Asks the MCP address without a network, the way a client would.

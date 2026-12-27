@@ -111,12 +111,12 @@ test("a run starts, waits, and moves on a press that carries the proof", async (
   assert.equal((await open(KNOWS))._meta["mcp-flows/code"], proof);
   assert.equal((await open({}))._meta["mcp-flows/code"], proof);
   // A proof is one person's. Another manager can't use it.
-  assert.equal((await ask(manager2, "flows/act", { run, step: shown.step.step, action: "approve", proof })).error.data.reason, "needs_card");
+  assert.equal((await ask(manager2, "flows/act", { run, step: shown.step.step, action: "approve", proof })).error.data.reason, "needs_view");
 
   // What can't be undone needs the proof. A model's text is never enough.
   const act = (params) => ask(manager, "flows/act", { run, step: shown.step.step, ...params });
-  for (const wrong of [undefined, "guess", `${proof}x`]) assert.equal((await act({ action: "approve", proof: wrong })).error.data.reason, "needs_card");
-  assert.equal((await ask(manager, "flows/act", { run, step: shown.step.step - 1, action: "approve", proof })).error.data.reason, "outdated_card");
+  for (const wrong of [undefined, "guess", `${proof}x`]) assert.equal((await act({ action: "approve", proof: wrong })).error.data.reason, "needs_view");
+  assert.equal((await ask(manager, "flows/act", { run, step: shown.step.step - 1, action: "approve", proof })).error.data.reason, "outdated_view");
   assert.equal((await act({ action: "no_such" })).error.data.reason, "no_action");
   assert.equal((await ask(other, "flows/act", { run, step: shown.step.step, action: "approve", proof })).error.data.reason, "not_allowed");
   assert.equal(engine.run(run).state, "review");
@@ -126,11 +126,11 @@ test("a run starts, waits, and moves on a press that carries the proof", async (
   assert.equal(changed.step.text, "Refund 80.00 EUR for order o-1?");
   assert.equal(engine.history(run).findLast(({ kind }) => kind === "action").via, "text");
   // The old proof died with the old step.
-  assert.equal((await ask(manager, "flows/act", { run, step: changed.step.step, action: "approve", proof })).error.data.reason, "needs_card");
+  assert.equal((await ask(manager, "flows/act", { run, step: changed.step.step, action: "approve", proof })).error.data.reason, "needs_view");
   const done = await ask(manager, "flows/act", { run, step: changed.step.step, action: "approve", proof: changed._meta[FLOWS].proof });
   assert.deepEqual([done.step.status, done.step.group, done.step.title], ["ended", "acted", "Refunded"]);
   assert.equal(done._meta?.[FLOWS].proof.length > 20, true);
-  assert.equal(engine.history(run).findLast(({ kind }) => kind === "action").via, "card");
+  assert.equal(engine.history(run).findLast(({ kind }) => kind === "action").via, "view");
 });
 
 test("a person lists their runs by group", async () => {
@@ -149,7 +149,7 @@ test("a person lists their runs by group", async () => {
 
   // A press that was refused gives no part in a run. One that counted does, for that person alone.
   const step = await ask(manager, "flows/step", { run: first });
-  assert.equal((await ask(manager2, "flows/act", { run: first, step: step.step.step, action: "approve" })).error.data.reason, "needs_card");
+  assert.equal((await ask(manager2, "flows/act", { run: first, step: step.step.step, action: "approve" })).error.data.reason, "needs_view");
   await ask(manager, "flows/act", { run: first, step: step.step.step, action: "approve", proof: step._meta[FLOWS].proof });
   assert.deepEqual(await list(manager), [[first, "acted", "ended", []]]);
   assert.deepEqual(await list(manager, { group: "acted" }), [[first, "acted", "ended", []]]);
@@ -172,13 +172,13 @@ test("a client that can't keep the proof gets none when it starts or acts, and a
   // by the methods and by the tools.
   const why = "This can't be undone, and this client said it can't keep the proof from the model. Open the run on the server's own page to choose.";
   const refusedAct = await ask(manager, "flows/act", { run, step: changed.step.step, action: "approve" }, NO_PROOF);
-  assert.deepEqual(refusedAct.error, { code: REFUSED, message: why, data: { reason: "needs_card" } });
+  assert.deepEqual(refusedAct.error, { code: REFUSED, message: why, data: { reason: "needs_view" } });
   const byTool = await ask(manager, "tools/call", { name: "flows_answer", arguments: { run, step: changed.step.step, action: "approve" } }, NO_PROOF);
-  assert.deepEqual([byTool.isError, byTool.structuredContent], [true, { refused: "needs_card", message: why }]);
+  assert.deepEqual([byTool.isError, byTool.structuredContent], [true, { refused: "needs_view", message: why }]);
   // A client that keeps the proof, or never named the extension, gets the general words.
   for (const capabilities of [KNOWS, {}]) {
     const general = await ask(manager, "tools/call", { name: "flows_answer", arguments: { run, step: changed.step.step, action: "approve" } }, capabilities);
-    assert.equal(general.structuredContent.message, "This can't be undone, so it needs a press on the card itself.");
+    assert.equal(general.structuredContent.message, "This can't be undone, so it needs a press on the view itself.");
   }
   assert.equal(engine.run(run).state, "review");
   // Cancel is outside the map and never needs a proof.

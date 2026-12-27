@@ -71,7 +71,7 @@ None of these is built.
     "confirm": {
       "type": "wait",
       "title": "Make this server?",
-      "card": "plan",
+      "view": "plan",
       "takes": { "name": "input.name", "size": "input.size", "monthly": "price.monthly" },
       "time_limit": "1d",
       "on_timeout": "stopped"
@@ -93,4 +93,4 @@ None of these is built.
 }
 ```
 
-The map passes the loader's checks. Its tools and its card don't exist.
+The map passes the loader's checks. Its tools and its view don't exist.

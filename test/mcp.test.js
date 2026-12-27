@@ -4,10 +4,10 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { readCard } from "../src/card.js";
+import { readView } from "../src/view.js";
 import { createHttp } from "../src/http.js";
 import { createEngine, createMcp, defineFlow, loadFlow, openStore } from "../src/index.js";
-import { CARD, CODE } from "../src/mcp.js";
+import { VIEW, CODE } from "../src/mcp.js";
 import { letIn, saidBy, signIn } from "./tools/sign-in.js";
 
 const refund = await loadFlow(`${import.meta.dirname}/fixtures/refund`);
@@ -23,13 +23,13 @@ async function send(address, method, params, token = "none") {
   return result;
 }
 
-async function setUp(t, { pay = () => ({ refund_id: "r-1" }), flows = [refund] } = {}) {
+async function setUp(t, { pay = () => ({ refund_id: "r-1" }), flows = [refund], who = user } = {}) {
   const paid = [];
   const problems = [];
   const connections = { database: { find: () => ({ known: true }) }, payments: { refund: (input) => (paid.push(input), pay()) } };
   const engine = createEngine({ store: openStore({ environment: "sandbox" }), flows, environment: { name: "sandbox", connections } });
-  const mcp = createMcp({ engine, page: "<p>card</p>", userOf: () => user, onProblem: (problem) => problems.push(problem) });
-  const http = createHttp({ mcp, login: letIn(user) });
+  const mcp = createMcp({ engine, page: "<p>view</p>", userOf: () => who, onProblem: (problem) => problems.push(problem) });
+  const http = createHttp({ mcp, login: letIn(who) });
   await new Promise((done) => http.listen(0, "127.0.0.1", done));
   t.after(() => (http.close(), http.closeAllConnections()));
   const base = `http://127.0.0.1:${http.address().port}`;
@@ -38,25 +38,25 @@ async function setUp(t, { pay = () => ({ refund_id: "r-1" }), flows = [refund] }
   return { engine, paid, problems, base, call, start, ask: (method, params) => send(`${base}/mcp`, method, params) };
 }
 
-test("a client finds the flow, the card and the labels", async (t) => {
+test("a client finds the flow, the view and the labels", async (t) => {
   const { ask } = await setUp(t);
   const hello = await ask("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } });
   assert.equal(hello.serverInfo.name, "mcp-flows");
   const { tools } = await ask("tools/list", {});
   const named = Object.fromEntries(tools.map((tool) => [tool.name, tool]));
   assert.deepEqual(Object.keys(named), ["start_test_refund", "flows_runs", "flows_open", "flows_propose", "flows_answer", "flows_press"]);
-  assert.equal(named.start_test_refund._meta.ui.resourceUri, CARD);
+  assert.equal(named.start_test_refund._meta.ui.resourceUri, VIEW);
   // Small refunds are paid with nobody asked, so starting one can't be undone.
   assert.equal(named.start_test_refund.annotations.destructiveHint, true);
   assert.deepEqual(named.start_test_refund.inputSchema.required, ["order_id", "amount"]);
   assert.deepEqual(named.flows_press._meta.ui.visibility, ["app"]);
   assert.equal(named.flows_answer.inputSchema.properties.code, undefined);
-  const { contents } = await ask("resources/read", { uri: CARD });
+  const { contents } = await ask("resources/read", { uri: VIEW });
   assert.equal(contents[0].mimeType, "text/html;profile=mcp-app");
-  assert.equal(contents[0].text, "<p>card</p>");
+  assert.equal(contents[0].text, "<p>view</p>");
 });
 
-test("the card's code is only in the part that's kept from the model", async (t) => {
+test("the view's code is only in the part that's kept from the model", async (t) => {
   const { call, start } = await setUp(t);
   const first = await start();
   const { run, step } = first.structuredContent.view;
@@ -74,13 +74,13 @@ test("a model can pass on an answer, but not one that can't be undone", async (t
   const { call, start, paid } = await setUp(t);
   const first = await start();
   const { run, step } = first.structuredContent.view;
-  assert.match(first.content[0].text, /approve: Approve \(only on the card\)/);
+  assert.match(first.content[0].text, /approve: Approve \(only on the view\)/);
 
   const refused = await call("flows_answer", { run, step, action: "approve" });
   assert.equal(refused.isError, true);
-  assert.equal(refused.structuredContent.refused, "needs_card");
-  // Nor with a made-up code, by the card's own tool or the other one.
-  assert.equal((await call("flows_press", { run, step, action: "approve", code: "guess" })).structuredContent.refused, "needs_card");
+  assert.equal(refused.structuredContent.refused, "needs_view");
+  // Nor with a made-up code, by the view's own tool or the other one.
+  assert.equal((await call("flows_press", { run, step, action: "approve", code: "guess" })).structuredContent.refused, "needs_view");
   assert.equal((await call("flows_answer", { run, step, action: "approve", code: first._meta[CODE] })).isError, true);
   assert.equal(paid.length, 0);
 
@@ -93,13 +93,13 @@ test("a model can pass on an answer, but not one that can't be undone", async (t
   assert.deepEqual(paid, [{ order_id: "o-1", amount: { cents: 8000, currency: "EUR" } }]);
 });
 
-test("a stuck run can be tried again from the card, or cancelled", async (t) => {
+test("a stuck run can be tried again from the view, or cancelled", async (t) => {
   let works = false;
   const { call, start } = await setUp(t, { pay: () => (works ? { refund_id: "r-1" } : Promise.reject(new Error("closed"))) });
   const stuck = await start(1000);
   const { run, step, status } = stuck.structuredContent.view;
   assert.equal(status, "needs_person");
-  assert.equal((await call("flows_answer", { run, step, action: "try_again" })).structuredContent.refused, "needs_card");
+  assert.equal((await call("flows_answer", { run, step, action: "try_again" })).structuredContent.refused, "needs_view");
   works = true;
   assert.equal((await call("flows_press", { run, step, action: "try_again", code: stuck._meta[CODE] })).structuredContent.view.state, "done");
 
@@ -125,8 +125,8 @@ test("bad input is refused, and a fault on the server gives nothing away", async
 
 test("a new run gets the newest version", async (t) => {
   const { always, ...rules } = refund.rules;
-  const next = defineFlow({ ...structuredClone(refund.manifest), version: "1.10.0" }, { tools: refund.tools, cards: refund.cards, rules });
-  const older = defineFlow({ ...structuredClone(refund.manifest), version: "1.9.0" }, { tools: refund.tools, cards: refund.cards, rules });
+  const next = defineFlow({ ...structuredClone(refund.manifest), version: "1.10.0" }, { tools: refund.tools, views: refund.views, rules });
+  const older = defineFlow({ ...structuredClone(refund.manifest), version: "1.9.0" }, { tools: refund.tools, views: refund.views, rules });
   const { engine, start } = await setUp(t, { flows: [refund, next, older] });
   const { view } = (await start()).structuredContent;
   assert.equal(engine.run(view.run).version, "1.10.0");
@@ -144,8 +144,8 @@ test("there's nothing at other addresses, and a huge request is refused", async 
   assert.equal((await fetch(`http://127.0.0.1:${bare.address().port}/mcp`, { method: "POST", body: "{}" })).status, 404);
 });
 
-test("the card's page loads nothing from outside, and sets no text as HTML", () => {
-  const page = readCard();
+test("the view's page loads nothing from outside, and sets no text as HTML", () => {
+  const page = readView();
   assert.ok(!/(src|href)=|@import|url\(|fetch\(|innerHTML|insertAdjacentHTML|eval\(/.test(page));
   assert.equal(page.match(/<script>/g).length, 1);
   assert.equal(page.match(/<\/script>/g).length, 1);
@@ -177,7 +177,7 @@ test("it starts as one process, keeps who is signed in, and stops when asked", a
   assert.equal(statSync(join(folder, "flows.sqlite")).mode & 0o777, 0o600);
   assert.ok(!existsSync(join(folder, "secret")));
   for (const kept of [one.key, token]) assert.ok(!readFileSync(join(folder, "flows.sqlite")).includes(kept));
-  // The card that was open before the restart still works, and its client is still signed in.
+  // The view that was open before the restart still works, and its client is still signed in.
   const two = await run(async ({ base }) => {
     const { run: id, step } = first.structuredContent.view;
     const done = await send(`${base}/mcp`, "tools/call", { name: "flows_press", arguments: { run: id, step, action: "publish", code: first._meta[CODE] } }, token);
@@ -186,4 +186,14 @@ test("it starts as one process, keeps who is signed in, and stops when asked", a
   assert.equal(two.key, undefined);
   assert.match(two.words, /npm run user -- list/);
   assert.equal(JSON.parse(readFileSync(join(folder, "fake-blog.jsonl"), "utf8")).slug, "hello");
+});
+
+test("someone the run doesn't wait for isn't given the step's question as their own", async (t) => {
+  // The person who asks may not approve. "Approve the refund" would read as theirs, or as done.
+  const { start, call } = await setUp(t, { who: { id: "cy", permissions: ["refunds:request"] } });
+  const first = await start();
+  const [words] = first.content;
+  assert.match(words.text, /^Refund: waits for someone who may approve a refund\.\n\nThe person can choose:\n- cancel: Cancel\n/);
+  assert.doesNotMatch(words.text, /Approve the refund/);
+  assert.equal((await call("flows_runs", {})).content[0].text, `- Started by you: Refund. Waits for someone who may approve a refund. Run ${first.structuredContent.view.run}`);
 });

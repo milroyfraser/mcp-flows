@@ -13,7 +13,7 @@ const changed = (change, rules = {}) => {
   const manifest = structuredClone(refund.manifest);
   change(manifest, (from, to) => manifest.lines.find((line) => line.from === from && line.to === to));
   const { always, ...own } = refund.rules;
-  return defineFlow(manifest, { tools: refund.tools, cards: refund.cards, rules: { ...own, ...rules } });
+  return defineFlow(manifest, { tools: refund.tools, views: refund.views, rules: { ...own, ...rules } });
 };
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 const HOUR = 3_600_000;
@@ -31,8 +31,8 @@ function setUp({ path, find = () => ({ known: true }), pay, environment = {}, fl
   const store = openStore({ path, environment: "sandbox", now });
   const engine = createEngine({ store, flows, now, environment: { name: "sandbox", connections, ...environment }, ...more });
   const start = (cents = 9000, user = clerk) => engine.start({ flow: "test.refund", version: "1.0.0", input: { order_id: "o-1", amount: eur(cents) }, user });
-  // Presses as a card does, with its code.
-  // The code a person's card holds. Someone with no part in the run has none.
+  // Presses as a view does, with its code.
+  // The code a person's view holds. Someone with no part in the run has none.
   const codeFor = (run, user) => {
     try {
       return engine.show(run.id, user).code;
@@ -64,7 +64,7 @@ test("a small refund goes through by itself, and the history says what happened"
   assert.deepEqual(history[4].output, { refund_id: "r-1" });
 });
 
-test("a larger one waits at a card until the manager approves it", async () => {
+test("a larger one waits at a view until the manager approves it", async () => {
   const { engine, paid, start, act } = setUp();
   const run = await start();
   assert.equal(run.state, "review");
@@ -81,7 +81,7 @@ test("a larger one waits at a card until the manager approves it", async () => {
   assert.ok(engine.history(run.id).some(({ kind, who, name }) => kind === "action" && who === "ben" && name === "approve"));
 });
 
-test("a person's change is what the card shows next and what is paid", async () => {
+test("a person's change is what the view shows next and what is paid", async () => {
   const { engine, paid, start, act } = setUp();
   const run = await start();
   const changed = await act(run, "change", { amount: eur(7000) });
@@ -91,7 +91,7 @@ test("a person's change is what the card shows next and what is paid", async () 
   assert.deepEqual(paid, [shown]);
 });
 
-test("the server refuses an old card, a wrong permission, an unknown action and wrong data", async () => {
+test("the server refuses an old view, a wrong permission, an unknown action and wrong data", async () => {
   const { engine, paid, start, act } = setUp();
   await assert.rejects(start(9000, manager), { code: "not_allowed" });
   const run = await start();
@@ -103,36 +103,36 @@ test("the server refuses an old card, a wrong permission, an unknown action and 
   await assert.rejects(engine.act({ run: "gone", step: 1, action: "approve", user: manager }), { code: "no_run" });
   assert.equal(engine.run(run.id).step, run.step);
   await act(run, "change", { amount: eur(8000) });
-  await assert.rejects(act(run, "approve"), { code: "outdated_card" });
+  await assert.rejects(act(run, "approve"), { code: "outdated_view" });
   assert.equal(paid.length, 0);
 });
 
-test("what can't be undone needs the card's own code, for this person and this step", async () => {
+test("what can't be undone needs the view's own code, for this person and this step", async () => {
   const { engine, paid, start, act } = setUp();
   const run = await start();
   const press = (action, code, data) => engine.act({ run: run.id, step: engine.run(run.id).step, action, data, code, user: manager });
-  for (const code of [undefined, "", "guess", engine.show(run.id, operator).code]) await assert.rejects(press("approve", code), { code: "needs_card" });
+  for (const code of [undefined, "", "guess", engine.show(run.id, operator).code]) await assert.rejects(press("approve", code), { code: "needs_view" });
   // "later" leads back to the lookup, and from there to a payment with nobody in between.
-  await assert.rejects(press("later"), { code: "needs_card" });
+  await assert.rejects(press("later"), { code: "needs_view" });
   // An answer passed on as text can make a move that leads to no such thing.
   const old = engine.show(run.id, manager).code;
   const changed = await press("change", undefined, { amount: eur(8000) });
   assert.equal(engine.history(run.id).findLast(({ kind }) => kind === "action").via, "text");
-  await assert.rejects(press("approve", old), { code: "needs_card" });
+  await assert.rejects(press("approve", old), { code: "needs_view" });
   assert.equal(paid.length, 0);
   await act(changed, "approve");
-  assert.equal(engine.history(run.id).findLast(({ kind }) => kind === "action").via, "card");
+  assert.equal(engine.history(run.id).findLast(({ kind }) => kind === "action").via, "view");
   assert.equal(paid.length, 1);
 });
 
-test("trying a payment again needs the card too", async () => {
+test("trying a payment again needs the view too", async () => {
   const { engine, start } = setUp({ pay: () => Promise.reject(new Error("closed")) });
   const run = await start(1000);
   const { view, code } = engine.show(run.id, operator);
   assert.equal(view.status, "needs_person");
   assert.match(view.text, /closed/);
   assert.deepEqual(view.actions.map(({ name, final }) => [name, final]), [["try_again", true], ["cancel", false]]);
-  await assert.rejects(engine.tryAgain({ run: run.id, step: run.step, user: operator }), { code: "needs_card" });
+  await assert.rejects(engine.tryAgain({ run: run.id, step: run.step, user: operator }), { code: "needs_view" });
   assert.equal((await engine.tryAgain({ run: run.id, step: run.step, code, user: operator })).state, "needs_person");
 });
 
@@ -172,7 +172,7 @@ test("a failed tool is never repeated by itself: the owner decides", async () =>
   const done = await tryAgain(stuck);
   assert.equal(done.state, "done");
   assert.equal(done.problem, null);
-  await assert.rejects(tryAgain(stuck), { code: "outdated_card" });
+  await assert.rejects(tryAgain(stuck), { code: "outdated_view" });
   assert.equal(paid.length, 2);
 });
 
@@ -232,7 +232,7 @@ test("the clock leaves a run alone that moved on while it was busy", async () =>
   assert.equal(engine.run(second.id).state, "cancelled");
 });
 
-test("a card stops working when its time is up, also before the clock has looked", async () => {
+test("a view stops working when its time is up, also before the clock has looked", async () => {
   const { engine, clock, paid, start, act } = setUp();
   const run = await start();
   clock.time += 72 * HOUR;
@@ -270,7 +270,7 @@ test("someone a run doesn't wait for is told who it waits for, in the flow's own
   const { view } = engine.show(run.id, clerk);
   assert.deepEqual([view.group, view.waits_for, view.waits_for_words], ["started", ["refunds:approve"], ["approve a refund"]]);
   assert.equal(view.text, "Waits for someone who may approve a refund.");
-  // The person it waits for sees the card, and the same two lists.
+  // The person it waits for sees the view, and the same two lists.
   const theirs = engine.show(run.id, manager).view;
   assert.deepEqual([theirs.group, theirs.waits_for_words, theirs.text], ["for_you", ["approve a refund"], "Refund 90.00 EUR for order o-1?"]);
 
@@ -310,6 +310,36 @@ test("a database from before permissions keeps its users and runs under the new 
   assert.ok(names("candidates").includes("decided_permission") && !names("candidates").includes("decided_role"));
 });
 
+test("a database from before views keeps its history and its key under the new word", (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "flows-"));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const path = join(folder, "flows.sqlite");
+  const first = openStore({ path, environment: "sandbox" });
+  const key = first.viewKey;
+  first.close();
+  // Put it back as it was before: a press was "on a card", and the key had that name.
+  const old = new DatabaseSync(path);
+  old.exec(`
+    ALTER TABLE history RENAME COLUMN via TO via_now;
+    ALTER TABLE history ADD COLUMN via TEXT CHECK (via IN ('card', 'text'));
+    ALTER TABLE history DROP COLUMN via_now;
+    UPDATE settings SET name = 'card_key' WHERE name = 'view_key';
+    INSERT INTO runs (id, flow, version, state, step, data, visits, working, started_by, started_at, changed_at) VALUES ('r-1', 'test.refund', '1.0.0', 'review', 2, '{}', '{}', 0, 'ana', 1, 1);
+    INSERT INTO history (run, at, kind, who, name, via) VALUES ('r-1', 1, 'action', 'ana', 'approve', 'card'), ('r-1', 2, 'action', 'ana', 'reject', 'text'), ('r-1', 3, 'tool', 'system', 'payments.refund', NULL);
+    DELETE FROM migrations WHERE id = '2026-12-27-view';
+  `);
+  old.close();
+  const store = openStore({ path, environment: "sandbox" });
+  t.after(() => store.close());
+  // The views that were open keep working: their codes are signed with the same key.
+  assert.equal(store.viewKey, key);
+  const db = new DatabaseSync(path);
+  t.after(() => db.close());
+  assert.deepEqual(db.prepare("SELECT via FROM history ORDER BY id").all().map(({ via }) => via), ["view", "text", null]);
+  assert.deepEqual(db.prepare("SELECT name FROM settings WHERE name LIKE '%_key'").all().map(({ name }) => name), ["view_key"]);
+  assert.throws(() => db.exec("INSERT INTO history (run, at, kind, who, via) VALUES ('r-1', 4, 'action', 'ana', 'card')"), /CHECK/);
+});
+
 test("an engine refuses a database of another environment", () => {
   assert.throws(() => setUp({ environment: { name: "live" } }), { code: "wrong_environment" });
 });
@@ -330,9 +360,9 @@ test("a wait ends on time: by its own line, or with a person", async () => {
   await engine.tick();
   const stuck = engine.run(first.id);
   assert.match(stuck.problem, /Nobody acted on review in time/);
-  // It waits for the owner now, so the manager's old card has no part in it any more.
+  // It waits for the owner now, so the manager's old view has no part in it any more.
   await assert.rejects(act(first, "approve"), { code: "not_allowed" });
-  await assert.rejects(act(first, "approve", undefined, operator), { code: "outdated_card" });
+  await assert.rejects(act(first, "approve", undefined, operator), { code: "outdated_view" });
   const back = await tryAgain(stuck);
   assert.equal(back.state, "review");
   assert.equal(back.wait_until, clock.time + 72 * HOUR);
@@ -359,7 +389,7 @@ test("the person who started a run, or the owner, can cancel it", async () => {
   const cancel = (user) => engine.cancel({ run: run.id, step: run.step, user });
   await assert.rejects(cancel(manager), { code: "not_allowed" });
   assert.equal((await cancel(clerk)).state, "cancelled");
-  await assert.rejects(cancel(operator), { code: "outdated_card" });
+  await assert.rejects(cancel(operator), { code: "outdated_view" });
 });
 
 test("a run survives a restart, and work that was cut off goes to a person", async (t) => {
@@ -376,7 +406,7 @@ test("a run survives a restart, and work that was cut off goes to a person", asy
   const after = setUp({ path });
   const during = after.engine.run(cutOff.id);
   assert.equal(during.working, 1);
-  await assert.rejects(after.engine.cancel({ run: during.id, step: during.step, user: operator }), { code: "outdated_card" });
+  await assert.rejects(after.engine.cancel({ run: during.id, step: during.step, user: operator }), { code: "outdated_view" });
   await after.engine.recover();
   assert.equal(after.paid.length, 0);
   const found = after.engine.run(cutOff.id);

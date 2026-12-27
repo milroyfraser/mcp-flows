@@ -1,7 +1,7 @@
-// The page: a chat from Laravel Converse, and the engine's card inside it.
+// The page: a chat from Laravel Converse, and the engine's view inside it.
 //
 // Converse holds the messages and the composer. This file gives it a connection to /chat, and
-// draws each part of a message. A `data-card` part is drawn as the card of that run.
+// draws each part of a message. A `data-view` part is drawn as the view of that run.
 
 import { Chat, renderStreamingMarkdown, toolTitle } from "@laravel/converse-react";
 import { useEffect, useRef, useState } from "react";
@@ -24,12 +24,12 @@ async function connection({ body, signal, onEvent }) {
   }
 }
 
-// The card's page is the same for every card, so it's fetched once.
+// The view's page is the same for every view, so it's fetched once.
 let page = null;
-const cardPage = () => (page ??= fetch("/card.html").then((response) => response.text()));
+const viewPage = () => (page ??= fetch("/view.html").then((response) => response.text()));
 
-// The card of a run, in a frame that may run its script and nothing else.
-function Card({ view, threadId }) {
+// The view of a run, in a frame that may run its script and nothing else.
+function View({ view, threadId }) {
   const frame = useRef(null);
   const host = useRef(null);
   const thread = useRef(threadId);
@@ -40,22 +40,22 @@ function Card({ view, threadId }) {
   useEffect(() => {
     host.current = createHost({
       send: (message) => frame.current?.contentWindow?.postMessage(message, "*"),
-      call: async (name, input) => (await fetch("/card", json({ threadId: thread.current, name, arguments: input }))).json(),
+      call: async (name, input) => (await fetch("/view", json({ threadId: thread.current, name, arguments: input }))).json(),
       resize: setHeight,
       open: (url) => window.open(url, "_blank", "noopener,noreferrer"),
       theme: window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
     });
     const listen = ({ data, source }) => frame.current && source === frame.current.contentWindow && host.current.handle(data);
     window.addEventListener("message", listen);
-    cardPage().then(setHtml);
+    viewPage().then(setHtml);
     return () => window.removeEventListener("message", listen);
   }, []);
 
-  // The view changes when the model proposes values. A card that moved by a press already knows.
+  // The view changes when the model proposes values. A view that moved by a press already knows.
   const key = JSON.stringify(view);
   useEffect(() => host.current.show(view), [key]);
 
-  return html ? <iframe ref={frame} className="card" title={`Card: ${view.title}`} sandbox="allow-scripts" srcDoc={html} style={{ height }} /> : null;
+  return html ? <iframe ref={frame} className="view" title={`View: ${view.title}`} sandbox="allow-scripts" srcDoc={html} style={{ height }} /> : null;
 }
 
 function Part({ part, live, threadId }) {
@@ -69,7 +69,7 @@ function Part({ part, live, threadId }) {
       </p>
     );
   }
-  if (part.type === "data-card") return live ? <Card view={part.data.view} threadId={threadId} /> : <p className="tool">The card of this run is further down.</p>;
+  if (part.type === "data-view") return live ? <View view={part.data.view} threadId={threadId} /> : <p className="tool">The view of this run is further down.</p>;
   return null;
 }
 
@@ -79,14 +79,14 @@ function App() {
   return (
     <Chat chat={{ endpoint: "/chat" }} connection={connection}>
       {({ messages, threadId, streaming, error, composer, isAwaitingNextPart, cancel }) => {
-        // A run has one card that works: the newest. An older one of the same run only says so.
+        // A run has one view that works: the newest. An older one of the same run only says so.
         const newest = new Map();
-        for (const message of messages) message.parts.forEach((part, index) => part.type === "data-card" && newest.set(part.data.view.run, `${message.key}:${index}`));
+        for (const message of messages) message.parts.forEach((part, index) => part.type === "data-view" && newest.set(part.data.view.run, `${message.key}:${index}`));
         return (
           <>
             <header>
               <h1>Flows</h1>
-              <p>A chat that runs flows. You say what you need, a card shows it, and you confirm on the card.</p>
+              <p>A chat that runs flows. You say what you need, a view shows it, and you confirm on the view.</p>
             </header>
             <section className="transcript" ref={composer.container} aria-live="polite">
               {!messages.length && (
@@ -98,7 +98,7 @@ function App() {
                 <article key={message.key} className={message.role}>
                   {message.role === "user"
                     ? <p>{message.content}</p>
-                    : message.parts.map((part, index) => <Part key={index} part={part} threadId={threadId} live={part.type !== "data-card" || newest.get(part.data.view.run) === `${message.key}:${index}`} />)}
+                    : message.parts.map((part, index) => <Part key={index} part={part} threadId={threadId} live={part.type !== "data-view" || newest.get(part.data.view.run) === `${message.key}:${index}`} />)}
                   {message.role === "assistant" && isAwaitingNextPart(message) && <p className="tool">Thinking…</p>}
                   {message.error && <p className="alert" role="alert">{message.error}</p>}
                 </article>

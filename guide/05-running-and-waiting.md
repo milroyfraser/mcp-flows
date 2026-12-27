@@ -14,7 +14,7 @@ A run is one trip through a flow. It can take a second or a week. While it waits
 
 There are three ways.
 
-1. **Ask an AI client.** "Ask for 4 January 2027 off." The client finds the flow, starts a run and shows the first card.
+1. **Ask an AI client.** "Ask for 4 January 2027 off." The client finds the flow, starts a run and shows the first view.
 2. **Use the web page.** `npm start` prints its address. It lists the flows you may start. It has no chat yet, so it can only start a flow that asks for nothing.
 3. **Let an event start it.** See [below](#starting-from-an-event).
 
@@ -33,7 +33,7 @@ A person asks for the same thing twice: in a new chat, or the next day. Without 
 Then the same person has one open run for one order.
 
 - **At the start.** When the named fields are in the flow's input, a second start makes no new run. The person gets the open run back, where they left it, and is told so. `flows/sign-up` does this with `"unique": ["email"]`.
-- **At a later step.** `flows/refund-request` takes the order at the start when the person names it: "I want a refund for order 1004" opens the run that is there. When they don't, the order arrives at the first card. The check then runs when the value is proposed and when it is pressed. The answer names the open run: "There's already an open run for this: … Open that one and go on with it, or cancel one of the two."
+- **At a later step.** `flows/refund-request` takes the order at the start when the person names it: "I want a refund for order 1004" opens the run that is there. When they don't, the order arrives at the first view. The check then runs when the value is proposed and when it is pressed. The answer names the open run: "There's already an open run for this: … Open that one and go on with it, or cancel one of the two."
 - **`"unique": []`** means one open run for each person, whatever it is about.
 - **No `unique`** means any number of runs, as before.
 
@@ -44,13 +44,13 @@ A few things to know:
 - When the check only runs at a later step, the run that was just started stays open. Someone has to cancel it. Whether the server should close it is open.
 - A run that has ended is out of the way. The same thing can be started again.
 - A run that an event starts isn't checked. An event has its own ID for that.
-- The names must arrive together: all in the flow's input, or all in one action of one card.
+- The names must arrive together: all in the flow's input, or all in one action of one view.
 - "1004" and " 1004 " are the same thing, and so are capital and small letters.
 - A proposal counts while it stands. When the assistant proposes another order, the run is about that one.
 
 ## Waiting
 
-A run that waits is one row in a database. No AI is awake, and no chat has to stay open. Three days later, the manager opens the run and the card is there.
+A run that waits is one row in a database. No AI is awake, and no chat has to stay open. Three days later, the manager opens the run and the view is there.
 
 If the program stops and starts again, each run goes on from where it was.
 
@@ -65,7 +65,7 @@ Every wait has a time limit. `on_timeout` says where the run goes when the time 
 "review": {
   "type": "wait",
   "title": "Can they have this day off?",
-  "card": "request",
+  "view": "request",
   "takes": { "name": "input.name", "day": "input.day", "weekday": "check_day.weekday", "reason": "input.reason" },
   "time_limit": "3d",
   "on_timeout": "refused"
@@ -74,7 +74,7 @@ Every wait has a time limit. `on_timeout` says where the run goes when the time 
 
 With no `on_timeout`, the run goes to its owner.
 
-A wait needs no card. This one, from `flows/failed-payment`, only waits for time:
+A wait needs no view. This one, from `flows/failed-payment`, only waits for time:
 
 ```json
 "time_to_pay": { "type": "wait", "title": "Three days to pay", "time_limit": "3d", "on_timeout": "check" }

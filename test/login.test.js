@@ -23,7 +23,7 @@ async function setUp(t, { address } = {}) {
   const login = {};
   // What each call was let in with, so a test can see what its token carried.
   const seen = [];
-  const mcp = createMcp({ engine, page: "<p>card</p>", userOf: (context) => (seen.push(context.http.authInfo), context.http.authInfo.extra.user) });
+  const mcp = createMcp({ engine, page: "<p>view</p>", userOf: (context) => (seen.push(context.http.authInfo), context.http.authInfo.extra.user) });
   const http = createHttp({ mcp, engine, web: createWeb({ engine }), login });
   await new Promise((done) => http.listen(0, "127.0.0.1", done));
   t.after(() => (http.close(), http.closeAllConnections()));

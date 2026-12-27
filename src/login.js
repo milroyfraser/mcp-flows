@@ -77,8 +77,8 @@ export function createUsers({ store, now = Date.now }) {
 
 /* ---------- The pages a person signs in on ---------- */
 
-// They look like the card and the web page, so they use the card's own style.
-const STYLE = `${readFileSync(join(import.meta.dirname, "card/page.css"), "utf8")}
+// They look like the view and the web page, so they use the view's own style.
+const STYLE = `${readFileSync(join(import.meta.dirname, "view/page.css"), "utf8")}
 body { padding: 8vh 16px 0; background: var(--sunken); }
 main { max-width: 420px; margin: 0 auto; padding: 24px; border: 1px solid var(--soft-line); border-radius: 12px; background: var(--page); }
 main > p { margin: 14px 0 0; }

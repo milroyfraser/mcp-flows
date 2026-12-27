@@ -42,15 +42,15 @@ test("text that came before a tool call is closed first", () => {
   assert.deepEqual(events.toolCall({ id: "c1", name: "flows_runs", input: {} })[0], { type: "TEXT_MESSAGE_END", messageId: "id-2" });
 });
 
-test("a result with a card adds the view, and leaves the code out", () => {
+test("a result with a view adds the view, and leaves the code out", () => {
   const events = turnEvents({ threadId: "t1", newId: counted() });
   const view = { run: "r1", step: 1, title: "What should be refunded?" };
   const out = events.toolResult({ id: "c1" }, { content: [{ type: "text", text: "Ask for a refund" }], structuredContent: { view }, _meta: { "mcp-flows/code": "secret-code" } });
-  assert.deepEqual(out[1], { type: "CUSTOM", name: "card", value: { id: "r1", view } });
+  assert.deepEqual(out[1], { type: "CUSTOM", name: "view", value: { id: "r1", view } });
   assert.doesNotMatch(JSON.stringify(out), /secret-code|mcp-flows\/code|_meta/);
 });
 
-test("a refusal is marked as an error, and has no card", () => {
+test("a refusal is marked as an error, and has no view", () => {
   const events = turnEvents({ threadId: "t1", newId: counted() });
   const out = events.toolResult({ id: "c1" }, { isError: true, content: [{ type: "text", text: '"amount" must be money.' }], structuredContent: { refused: "bad_input" } });
   assert.deepEqual(out, [{ type: "TOOL_CALL_RESULT", messageId: "id-2", toolCallId: "c1", content: '"amount" must be money.', role: "tool", metadata: { error: '"amount" must be money.' } }]);

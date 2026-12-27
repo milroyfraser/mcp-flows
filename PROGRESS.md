@@ -2,6 +2,55 @@
 
 The steps are the build order in the handover document.
 
+## 27 December 2026: what the review of going back found
+
+**Works, with tests**
+
+- A handover ends when the run takes a line that forgets the step the run was at when it was handed over. Before, a manager could hand over a large request, send it back, and a small new request then paid by itself. The history says that the handover ended, and the run can be handed over again.
+- The history of a move names the steps it forgot, and the web page says it in words. `forgets` belongs to lines only: a time limit can't forget.
+- The check for `forgets` follows the lines. A forgotten step counts as a sure place again once the run has passed it. Before, it never did.
+- Someone a waiting step isn't for gets the flow's title where the step's title was, from the server itself: in the step, in both lists of runs and in the web page's history.
+- The model is told "can take" for a field that may be left out and has no value, not "already has". A step says which fields have a value as `has` on each action.
+- A choice named `constructor` gets its own words.
+
+## 27 December 2026: going back, and four wordings from a real AI client
+
+**Works, with tests**
+
+- The refund example shows a run going back. The approver gets **Send back**, with a note that may be left out. The person who asked gets their step again, with the note and what they asked before, and sends it again.
+- New in the flow file: `forgets` on a line. It names the steps whose results are dropped when a run takes the line, so a second round doesn't read the first. In the refund example, a request that is sent again drops the approver's note and changes, and what the small payment found.
+- A view that is with someone else has the flow's title as its heading, not the step's question. The words for the model and the lists of runs say the same.
+- A choice lists only the fields that are still missing. A step says them as `needs` on each action. A field the step already shows isn't asked for again.
+- The server's web page tells its view that it has no chat, and the view then doesn't say "Tell the assistant".
+- The history names a choice by the words on its button: "Ask for this refund", not "send".
+
+**Not tried yet:** in a real AI client, and in a browser.
+
+**Left open**
+
+- A request that was sent back can't be sent again unchanged without a proposal: a press only sends what was proposed. In a chat, "send it again" is enough for the assistant to propose it.
+
+## 27 December 2026: a view, not a card
+
+Decided on 27 December 2026: a card is called a view, as in MCP Apps. Two names for one thing confuse. The entries below use the new word, also where they are older. It is a breaking change to format 0.1, which is still a draft.
+
+**Works, with tests**
+
+- The word is view everywhere. In `flow.json` a state's key is `view`, and a flow's `index.js` exports `views`. The page is `src/view/`, the MCP resource is `ui://mcp-flows/view.html`, and the refusals are `needs_view` and `outdated_view`.
+- In a sandbox, a database from before keeps its runs and their history. A press that was written as `card` is now `view`, and the key that signs the codes is kept.
+- A view is the view of one step of one run, in one of five states: checking, yours, with someone else, moved, finished. See [How a view works](guide/13-how-a-view-works.md#the-five-states-of-a-view).
+- One rule keeps a view fresh: a finished view never checks. Any other view checks once when it comes into view, and after a refused press.
+- A view leaves checking only when the server gave a step it could read. Found in a real AI client: an old chat was opened again, the run had finished, and a button was on, because the answer to the check couldn't be read.
+- A view follows its run only through the person's own press on it. A view the run went on without becomes moved, and stays moved until its host gives it a newer step. The server's own web page does that, because there is nobody to ask for the run there.
+- A view looks again at a working run only when it follows that run. A look that fails is tried again, three times at most. It stops after ten minutes, and doesn't look from a background tab.
+
+**Not tried yet:** in a real AI client, and in a browser. The tests run the view's script against a stand-in for a page.
+
+**Left open**
+
+- A flow file from before has `card` and `cards`, so it doesn't load. In a sandbox, rename the two keys. A live data folder can't be carried over: a copy that was published in the old form stops the start with `published_outdated`, and the same version can't be published again. Set the data folder aside and start fresh. See [Data from before views](guide/13-how-a-view-works.md#data-from-before-views).
+- An AI client that kept the old resource address `ui://mcp-flows/card.html` has to list the tools again.
+
 ## 27 December 2026: permissions, not roles
 
 A decision from Milroy: a flow names permissions, shaped like OAuth scopes, so they line up with OAuth and with the scope of an MCP or API token. How a person comes to hold one is the server's own business. It is a breaking change to format 0.1, which is still a draft.
@@ -33,21 +82,21 @@ Found in the first try in a real AI client: asking for the same refund in a seco
 - Also from that try: a part of what a choice needs is kept, and the step tells the model how each value is written.
 
 - The refund example takes the order at the start, so "a refund for order 1004" opens the run that is there.
-- From the second try: a card's buttons are off until it has asked where the run is, and a press is said in the chat so the assistant answers.
+- From the second try: a view's buttons are off until it has asked where the run is, and a press is said in the chat so the assistant answers.
 
-**Tried in a real AI client:** a second ask found the open run, and the press sent the request to the manager. Not tried there yet: the order at the start, and the two card changes.
+**Tried in a real AI client:** a second ask found the open run, and the press sent the request to the manager. Not tried there yet: the order at the start, and the two view changes.
 
 **Left open:** it counts for one person. Whether it should count across people is not decided.
 
-## 27 December 2026: cards with nothing to type in
+## 27 December 2026: views with nothing to type in
 
-A rule from Milroy: no forms. A flow lives in a chat, so the values a choice needs come from the chat, and the card shows labels and values to confirm.
+A rule from Milroy: no forms. A flow lives in a chat, so the values a choice needs come from the chat, and the view shows labels and values to confirm.
 
 **Works, with tests**
 
 - `flows_propose`: the AI client passes on the values the person gave for one choice. It moves nothing. The server checks them and keeps them with the run, for that step only.
-- The step carries them as `draft`. The card shows them under the name of the choice, and the person's press sends exactly those.
-- The card has no boxes and no edit mode. A button whose choice needs values is off until they are proposed, and the card says what it needs.
+- The step carries them as `draft`. The view shows them under the name of the choice, and the person's press sends exactly those.
+- The view has no boxes and no edit mode. A button whose choice needs values is off until they are proposed, and the view says what it needs.
 - Tiles and chips stay where one choice is the only way on.
 
 **Looked at in a browser** (`npm run preview`, with `say(...)` playing the assistant): the first step of the refund, before and after a proposal.
@@ -86,7 +135,7 @@ Steps 6 and 7 still wait for Milroy's check of the examples, so this one came fi
 **Not tried yet**
 
 - Claude (the chat app) as a connector, and Claude Code in a terminal with `http://localhost`.
-- A run with a card, started by a signed-in client.
+- A run with a view, started by a signed-in client.
 
 **Open**
 
@@ -101,12 +150,12 @@ Steps 6 and 7 still wait for Milroy's check of the examples, so this one came fi
 - On `localhost`, a browser sends the session cookie to every port of this computer, because cookies don't know ports. Behind `https` with a name of its own, that isn't so.
 - Event runs go on as `event:<connection>`, with no role, as before.
 
-## 22 December 2026: the card in Claude, and real posting
+## 22 December 2026: the view in Claude, and real posting
 
 **Seen in Claude, with the sandbox behind a tunnel** (20 December)
 
-- The card of example E is drawn in the chat, and its Publish button reaches the server. The history says the press came from the card.
-- The model didn't get the card's code. Asked to publish by itself, it couldn't. Claude's own check stopped that before it reached our server, so our refusal wasn't what acted there. The tests cover it.
+- The view of example E is drawn in the chat, and its Publish button reaches the server. The history says the press came from the view.
+- The model didn't get the view's code. Asked to publish by itself, it couldn't. Claude's own check stopped that before it reached our server, so our refusal wasn't what acted there. The tests cover it.
 
 **Works, with tests**
 
@@ -118,7 +167,7 @@ Steps 6 and 7 still wait for Milroy's check of the examples, so this one came fi
 
 **Done for real, once** (22 December)
 
-- Milroy pressed Publish on the live card in Claude, and the post is on the real blog. That ran the code from before the three fixes above. The fixes have tests, and weren't tried by hand.
+- Milroy pressed Publish on the live view in Claude, and the post is on the real blog. That ran the code from before the three fixes above. The fixes have tests, and weren't tried by hand.
 
 **Open**
 
@@ -133,19 +182,19 @@ Steps 6 and 7 wait for Milroy's check of the examples, so this one came first.
 **Works, with tests**
 
 - A web page from the same program and port (`src/web.js`, `src/web/`). `npm start` prints its address.
-- The runs screen: the newest 100 runs, and for each run its card and every step of its history.
+- The runs screen: the newest 100 runs, and for each run its view and every step of its history.
 - A person can start a flow there, and press every button, also the ones that can't be undone.
-- The card is the same page an AI client shows (`src/card/`), in a frame. The web page plays the client for it, so the card is written once.
+- The view is the same page an AI client shows (`src/view/`), in a frame. The web page plays the client for it, so the view is written once.
 - A run that moves somewhere else, by a time limit, an event or an AI client, shows within five seconds.
 
 **Looked at in a browser, with the sandbox** (`npm start`): starting and publishing a post, the list, a run that an event started, a run cancelled from outside the page, dark, and a phone's width.
 
 **Choices**
 
-- The web page has a secret of its own in its address (`FLOWS_WEB_SECRET`). The page gets each card's code, so whoever has only the MCP address, such as an AI client, can't read a code there.
-- The page may only run its own script and the card's (a content security policy), and the card's frame can't reach into the page.
-- The history calls a press on the web page "on the card", the same as in an AI client. It doesn't say which door.
-- A start form is drawn by the card, as a card with one button.
+- The web page has a secret of its own in its address (`FLOWS_WEB_SECRET`). The page gets each view's code, so whoever has only the MCP address, such as an AI client, can't read a code there.
+- The page may only run its own script and the view's (a content security policy), and the view's frame can't reach into the page.
+- The history calls a press on the web page "on the view", the same as in an AI client. It doesn't say which door.
+- A start form is drawn by the view, as a view with one button.
 - One operator sees every run, until there's a login (step 9).
 
 **Open**
@@ -153,7 +202,7 @@ Steps 6 and 7 wait for Milroy's check of the examples, so this one came first.
 - An amount in a start form is always in euro. No example needs one yet.
 - The list has no search and no filter.
 - The page asks the server every five seconds. That's enough for one person, and not for many.
-- A link on a card opens in a new tab. That hasn't been tried, and a browser may stop it.
+- A link on a view opens in a new tab. That hasn't been tried, and a browser may stop it.
 - Nothing tests the page's own script. It was only looked at in a browser.
 - The examples screen (step 5) isn't built. The ladder and versions screens come with steps 6 and 7.
 
@@ -164,7 +213,7 @@ Steps 6 and 7 wait for Milroy's check of the examples, so this one came first.
 - Prompt tools run (`src/model.js`): one short question to a model on this computer, through Ollama. An answer that doesn't fit sends the run to a person. The history names the model and the cost.
 - Examples and scoring (`src/score.js`, `npm run score`): the same or not the same, with a list of the wrong ones.
 - A prompt tool can't be published before its owner's role has checked every example, it has a `passMark`, and its model reaches it.
-- An answer that a person corrects on a card is kept as a likely new example, for the owner to confirm or drop. There's no screen for it yet.
+- An answer that a person corrects on a view is kept as a likely new example, for the owner to confirm or drop. There's no screen for it yet.
 - Example C, ask for a refund (`flows/refund-request`). Under 50 euro with a simple reason is paid at once. The rest goes to a manager.
 - Example D, sort a new lead (`flows/new-lead`). An event starts it, and a hot lead gives sales a task. `npm run fake-lead` plays the website.
 
@@ -183,12 +232,12 @@ Steps 6 and 7 wait for Milroy's check of the examples, so this one came first.
 
 - A prompt tool can only give fixed sets, true or false, and numbers.
 - Every model runs on this computer for now, also for tools marked `anywhere`.
-- A refund request starts at a card, so an AI client can't send one by itself.
+- A refund request starts at a view, so an AI client can't send one by itself.
 - Earlier refunds of an order count towards the 50 euro limit.
 - The limit is looked at once more right before a small refund is paid. Looking and paying are one step for each order, kept by the payments connection (`inTurn`), so requests that come in together can't pass the limit, in any version of the flow. When it no longer fits, the manager decides, with what was found at that moment.
 - A refund whose time ran out while it waited for its turn isn't paid afterwards.
 - A wrong signature and an unknown connection get the same answer at `/events/<connection>`. Each connection's refused events are logged once a minute at most, with how many were left out.
-- An example the owner has decided about isn't changed by a later correction on the card.
+- An example the owner has decided about isn't changed by a later correction on the view.
 
 **Open**
 
@@ -248,9 +297,9 @@ Steps 6 and 7 wait for Milroy's check of the examples, so this one came first.
 - "I've paid" only makes the flow go and look. Stopping, or running out of time, closes the payment page first. If the money came in before that, the customer is still saved.
 - Two more fakes, `connections/fake-payments.js` and `connections/fake-crm.js`. Nobody can pay on the fake page, so there "I've paid" is enough.
 
-**Looked at in a browser, with the stand-in client** (`npm run preview`, then `?example=sign-up`): the whole way from plan to customer, a missing choice, a change on the summary, a payment that isn't in yet, and the first card on a phone's width in dark.
+**Looked at in a browser, with the stand-in client** (`npm run preview`, then `?example=sign-up`): the whole way from plan to customer, a missing choice, a change on the summary, a payment that isn't in yet, and the first view on a phone's width in dark.
 
-**Fixed on the card:** with unsaved changes on it, only saving or stopping works now. Before, a press that could be undone went ahead with the old values.
+**Fixed on the view:** with unsaved changes on it, only saving or stopping works now. Before, a press that could be undone went ahead with the old values.
 
 **Choices**
 
@@ -268,21 +317,21 @@ Steps 6 and 7 wait for Milroy's check of the examples, so this one came first.
 
 **Works, with tests**
 
-- Example E, publish a post (`flows/publish-post`): check the draft, show it on a card, publish, or mark it as posted by hand.
+- Example E, publish a post (`flows/publish-post`): check the draft, show it on a view, publish, or mark it as posted by hand.
 - A fake blog (`connections/fake-blog.js`) that writes to a local file.
 - The MCP server (`src/mcp.js`, `src/http.js`), behind an address with a secret in it. `npm start` runs it.
-- One page that draws every card (`src/card/`). It's written by hand and loads nothing from outside.
-- A press that can't be undone needs the card's own code. An answer passed on by a model is refused there, and the history says which way each answer came in.
+- One page that draws every view (`src/view/`). It's written by hand and loads nothing from outside.
+- A press that can't be undone needs the view's own code. An answer passed on by a model is refused there, and the history says which way each answer came in.
 
 **Looked at in a browser, with a stand-in for the AI client** (`npm run preview`): changing and publishing a post, a draft with mistakes, amounts, light and dark, and a phone's width.
 
 **Not proven yet**
 
-- The card hasn't been opened in Claude. Two things to see there: a button reaches the server, and the model doesn't get the card's code. The spec says the part that holds it isn't meant for the model, but the client decides. **Real posting stays off until this is seen.**
+- The view hasn't been opened in Claude. Two things to see there: a button reaches the server, and the model doesn't get the view's code. The spec says the part that holds it isn't meant for the model, but the client decides. **Real posting stays off until this is seen.**
 
 **Choices**
 
-- One new package, `@modelcontextprotocol/server`. The HTTP part and the card's page are our own, to avoid more.
+- One new package, `@modelcontextprotocol/server`. The HTTP part and the view's page are our own, to avoid more.
 - The blog only, with no second channel. One approval for two channels needs a design first.
 - `npm start` refuses anything but the sandbox.
 - One operator has every role until there's a login (step 9).
@@ -302,21 +351,21 @@ Steps 6 and 7 wait for Milroy's check of the examples, so this one came first.
 
 - Flow files load, and the map is checked (`src/map.js`).
 - Runs and their history are kept in one SQLite file, and go on after a restart.
-- Cards, as data and as text. The server checks each press: the role, the step and the data.
+- Views, as data and as text. The server checks each press: the role, the step and the data.
 - Time limits, a cap on going round, `needs_person` with "try again", and cancelling.
 - Two environments. Each has its own connections and its own database file.
 - The tests run on every push (`.github/workflows/checks.yml`).
 
 **Choices the handover left open**
 
-- A person's line names the card's `action`. The handover's sketch used a rule for this. An action can be checked without running anything.
+- A person's line names the view's `action`. The handover's sketch used a rule for this. An action can be checked without running anything.
 - The first line that fits is followed. No line that fits means `needs_person`.
 - "Try again" repeats a failed tool only when the owner asks. If the tool had finished but no line fits, a read-only tool is asked again. One that changes something isn't: the run only looks for a way on.
-- A card stops working at its time limit, even when the clock hasn't looked yet.
+- A view stops working at its time limit, even when the clock hasn't looked yet.
 - The person must come right before a tool that can't be undone. One approval for two channels in a row needs a design first.
 
 **Open**
 
-- Nothing checks yet that a card shows every value the next tool will use. That would be a good map check before example A.
+- Nothing checks yet that a view shows every value the next tool will use. That would be a good map check before example A.
 - Prompt tools are checked but refuse to run until step 5.
 - Publishing, and keeping a published version unchanged, come with step 3.

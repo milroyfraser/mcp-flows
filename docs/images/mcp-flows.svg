@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 116 1200 500" width="1200" height="500" role="img" aria-labelledby="t d">
   <title id="t">Flows</title>
-  <desc id="d">A flow is a fixed map of states and lines, checked before it loads and tested with walks. A local model sorts the request, code finds the order, then the run waits for a person. An AI client, such as Claude, follows the run over MCP and shows the card. Only a press on the real card lets code pay the money back, which can't be undone, through a connection to the payments service.</desc>
+  <desc id="d">A flow is a fixed map of states and lines, checked before it loads and tested with walks. A local model sorts the request, code finds the order, then the run waits for a person. An AI client, such as Claude, follows the run over MCP and shows the view. Only a press on the real view lets code pay the money back, which can't be undone, through a connection to the payments service.</desc>
   <style>
     :root {
       --bg: #f8fafc; --panel: #ffffff; --node: #f1f5f9; --line: #cbd5e1;
@@ -96,7 +96,7 @@
   <text class="b mid" x="916" y="454">Payments service</text>
   <text class="s mid" x="916" y="479">behind a connection</text>
 
-  <!-- The AI client shows the card -->
+  <!-- The AI client shows the view -->
   <path class="aflow" d="M600 285V408"/>
   <text class="b acc" x="616" y="407">MCP</text>
   <text class="s end" x="584" y="407">follows the run</text>

@@ -3,7 +3,7 @@
   "flow": "customer.sign_up",
   "version": "1.0.0",
   "title": "Sign up for a plan",
-  "description": "Signs a new customer up for a monthly plan, with extra AI tokens if they want them. The customer chooses on cards, sees the total with tax, and pays on the payment company's own page. Never ask for card numbers.",
+  "description": "Signs a new customer up for a monthly plan, with extra AI tokens if they want them. The customer chooses on views, sees the total with tax, and pays on the payment company's own page. Never ask for card numbers.",
   "input": { "name": "string", "email": "string", "country": ["Finland", "France", "Germany", "Ireland", "Netherlands"] },
   "permissions": { "accounts:sign_up": "sign up for a plan", "accounts:support": "help with a stuck sign-up" },
   "starts": ["accounts:sign_up"],
@@ -15,7 +15,7 @@
     "choose_plan": {
       "type": "wait",
       "title": "Choose a plan",
-      "card": "plan",
+      "view": "plan",
       "takes": { "prices": "look_up_prices.plans" },
       "time_limit": "1d",
       "on_timeout": "stopped"
@@ -23,7 +23,7 @@
     "choose_tokens": {
       "type": "wait",
       "title": "Extra AI tokens?",
-      "card": "tokens",
+      "view": "tokens",
       "takes": { "prices": "look_up_prices.tokens" },
       "time_limit": "1d",
       "on_timeout": "stopped"
@@ -43,7 +43,7 @@
     "summary": {
       "type": "wait",
       "title": "Is this right?",
-      "card": "order",
+      "view": "order",
       "takes": {
         "to_fix": "add_up.to_fix",
         "name": "add_up.name",
@@ -69,7 +69,7 @@
     "pay": {
       "type": "wait",
       "title": "Pay on the payment page",
-      "card": "payment",
+      "view": "payment",
       "takes": { "note": "check_payment.note", "total": "add_up.total", "address": "open_checkout.address" },
       "time_limit": "1d",
       "on_timeout": "close_checkout"
@@ -82,7 +82,7 @@
       "tool": "crm.save_customer",
       "takes": { "name": "add_up.name", "email": "add_up.email", "country": "add_up.country", "plan": "add_up.plan", "tokens": "add_up.tokens", "checkout": "open_checkout.checkout" }
     },
-    "done": { "type": "end", "title": "Signed up", "card": "welcome", "takes": { "name": "add_up.name", "plan": "add_up.plan", "tokens": "add_up.tokens", "total": "add_up.total" } },
+    "done": { "type": "end", "title": "Signed up", "view": "welcome", "takes": { "name": "add_up.name", "plan": "add_up.plan", "tokens": "add_up.tokens", "total": "add_up.total" } },
     "stopped": { "type": "end", "title": "Not signed up" }
   },
   "lines": [

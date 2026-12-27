@@ -1,20 +1,20 @@
 # Asking a person
 
-- [Cards](#cards)
+- [Views](#views)
 - [Choices](#choices)
 - [Choices that can't be undone](#choices-that-cant-be-undone)
 - [Handing over](#handing-over)
 
 ## Introduction
 
-When a person must decide, the run waits at a card. A card shows a few facts and a few buttons. You say what is on it. One page draws every card, so you write nothing about looks.
+When a person must decide, the run waits at a view. A view shows a few facts and a few buttons. You say what is on it. One page draws every view, so you write nothing about looks.
 
-## Cards
+## Views
 
-A card lives in `index.js`. This one is from the [quickstart](02-quickstart.md).
+A view lives in `index.js`. This one is from the [quickstart](02-quickstart.md).
 
 ```js
-export const cards = {
+export const views = {
   request: {
     shows: { name: "string", day: "date", weekday: "string", reason: "text?" },
     actions: { approve: {}, refuse: { why: "text" } },
@@ -25,7 +25,7 @@ export const cards = {
 
 - `shows` is the facts: a name and a type for each. A `?` means it can be missing.
 - `actions` is the buttons.
-- `text` says the same in words. The AI client reads it, and so does a client that can't draw cards.
+- `text` says the same in words. The AI client reads it, and so does a client that can't draw views.
 
 The types are `string`, `text`, `integer`, `number`, `boolean`, `url`, `date` and `money`, or a list of words to choose from.
 
@@ -63,18 +63,18 @@ Some tools do things that can't be taken back, such as paying money. You mark su
 },
 ```
 
-A button that leads to such a tool only counts when it is pressed on the card itself. The model's word doesn't count.
+A button that leads to such a tool only counts when it is pressed on the view itself. The model's word doesn't count.
 
-Here is why. A model can be wrong, and it can be fooled by text it has read. So each card gets a code for one person and one step, and the model never sees it. A press with no code is the model passing on words.
+Here is why. A model can be wrong, and it can be fooled by text it has read. So each view gets a code for one person and one step, and the model never sees it. A press with no code is the model passing on words.
 
-With a card that has `approve`, `reject` and `change`, where `approve` leads to `refund.pay`:
+With a view that has `approve`, `reject` and `change`, where `approve` leads to `refund.pay`:
 
 | What the model passes on | What happens |
 | --- | --- |
-| "Change the amount to 20 euro" | It's done. The card now shows 20 euro |
-| "Approve" | Refused: "This can't be undone, so it needs a press on the card itself." |
+| "Change the amount to 20 euro" | It's done. The view now shows 20 euro |
+| "Approve" | Refused: "This can't be undone, so it needs a press on the view itself." |
 
-The person then presses **Approve** on the card, and the money is paid. The run's history says which presses came from the card and which came as text.
+The person then presses **Approve** on the view, and the money is paid. The run's history says which presses came from the view and which came as text.
 
 > **Warning**
 > A flow isn't loaded if a tool that can't be undone has no person right before it. The one way around is a line with `limit_exception` and a real rule, such as "under 50 euro". Whoever publishes the flow has to accept it.
@@ -89,7 +89,7 @@ The flow stays the same, and where a person is needed is a setting on top of it.
 "review": {
   "type": "wait",
   "title": "Approve this refund?",
-  "card": "approval",
+  "view": "approval",
   "takes": {
     "problem": ["pay_small.problem", "look_up.problem"],
     "order_id": "request.order_id",
@@ -132,13 +132,15 @@ A step without the mark always asks. No setting switches that off.
 | `ask` | Every step that waits asks a person. This is the default |
 | `hand_over` | A person may hand a run over. Only the sandbox has this level for now |
 
-**A person hands a run over**, with the button "Let it run without me" on the card:
+**A person hands a run over**, with the button "Let it run without me" on the view:
 
-- It is one choice for one run, and it can't be undone. So it needs a press on the card itself. An AI client can't give itself that permission, or widen it later.
+- It is one choice for one run, and the person can't take it back. So it needs a press on the view itself. An AI client can't give itself that permission, or widen it later.
 - Only someone who could make every marked choice themselves can give them away. The run then makes only the choices of the permissions that person held.
 - On a run that was handed over, a choice that leads back to a marked step is final too, because nobody stands between it and what follows.
 - From then on, each marked step makes its choice and goes on. A rule on that choice still has the last word: when it says no, the step asks a person after all.
-- The run's history keeps who handed over, when, which steps and for which permissions.
+- A handover covers what the person saw. It ends when the run takes a line that [forgets](03-writing-a-flow.md#going-back) the step the run was at when it was handed over: what they saw there is gone, and what comes in its place is new. The run then asks a person again, and can be handed over again. In the refund example, a manager hands over a request and then sends it back. The request that is sent again waits for a manager, however small it is.
+- Other people's choices on the run don't end a handover. A flow with two approvers still goes on for the one who handed over.
+- The run's history keeps who handed over, when, which steps and for which permissions. It also says when the handover ended.
 
 **The walks test it.** A walk with `"handed_over": true` hands its run over right after it starts. The walks only pass when every marked step went on without a person at least once.
 

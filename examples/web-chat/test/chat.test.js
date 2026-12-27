@@ -32,7 +32,7 @@ const all = async (events) => {
   for await (const event of events) list.push(event);
   return list;
 };
-const cardsOf = (events) => events.filter(({ type, name }) => type === "CUSTOM" && name === "card").map(({ value }) => value.view);
+const viewsOf = (events) => events.filter(({ type, name }) => type === "CUSTOM" && name === "view").map(({ value }) => value.view);
 // The run and the step, read from the words of the last tool result, as a model would.
 const placeOf = (messages) => {
   const [, run, step] = /Run (\S+), step (\d+)\./.exec(messages.findLast(({ role }) => role === "tool").content);
@@ -40,30 +40,30 @@ const placeOf = (messages) => {
 };
 const REFUND = { order_id: "1004", amount: { cents: 12900, currency: "EUR" }, reason: "The lamp arrived broken." };
 
-test("the model starts a flow and proposes values, and the chat gets the card", async () => {
-  const model = scripted([calls(["start_refund_request", {}]), (messages) => calls(["flows_propose", { ...placeOf(messages), action: "send", data: REFUND }]), { content: "Check the card." }]);
+test("the model starts a flow and proposes values, and the chat gets the view", async () => {
+  const model = scripted([calls(["start_refund_request", {}]), (messages) => calls(["flows_propose", { ...placeOf(messages), action: "send", data: REFUND }]), { content: "Check the view." }]);
   const chat = createChat({ flows, model });
   const events = await all(chat.turn({ threadId: null, text: "Refund order 1004: 129 euro. The lamp arrived broken." }));
 
   assert.equal(events[0].type, "RUN_STARTED");
   assert.equal(events.at(-1).type, "RUN_FINISHED");
   assert.deepEqual(events.filter(({ type }) => type === "TOOL_CALL_START").map(({ toolCallName }) => toolCallName), ["start_refund_request", "flows_propose"]);
-  const cards = cardsOf(events);
-  assert.equal(cards.length, 2);
-  assert.equal(cards[0].run, cards[1].run);
-  assert.equal(cards[1].draft.action, "send");
-  assert.deepEqual(cards[1].draft.fields.map(({ name, value }) => [name, value]), Object.entries(REFUND));
-  assert.equal(events.filter(({ type }) => type === "TEXT_MESSAGE_CONTENT").map(({ delta }) => delta).join(""), "Check the card.");
+  const views = viewsOf(events);
+  assert.equal(views.length, 2);
+  assert.equal(views[0].run, views[1].run);
+  assert.equal(views[1].draft.action, "send");
+  assert.deepEqual(views[1].draft.fields.map(({ name, value }) => [name, value]), Object.entries(REFUND));
+  assert.equal(events.filter(({ type }) => type === "TEXT_MESSAGE_CONTENT").map(({ delta }) => delta).join(""), "Check the view.");
 });
 
-test("the code reaches the card's frame, and neither the chat nor the model", async () => {
+test("the code reaches the view's frame, and neither the chat nor the model", async () => {
   const model = scripted([calls(["start_refund_request", {}]), { content: "Which order?" }]);
   const chat = createChat({ flows, model });
   const events = await all(chat.turn({ threadId: null, text: "I need a refund." }));
   const threadId = events[0].threadId;
-  const [{ run }] = cardsOf(events);
+  const [{ run }] = viewsOf(events);
 
-  const opened = await chat.fromCard({ threadId, name: "flows_open", input: { run } });
+  const opened = await chat.fromView({ threadId, name: "flows_open", input: { run } });
   const code = opened._meta[CODE];
   assert.equal(typeof code, "string");
   assert.ok(code.length > 10);
@@ -72,34 +72,34 @@ test("the code reaches the card's frame, and neither the chat nor the model", as
   assert.ok(!JSON.stringify(chat.threads.get(threadId)).includes(code), "not in what the model reads");
 });
 
-test("a press from the card moves the run, and the model hears of it in words", async () => {
-  const model = scripted([calls(["start_refund_request", {}]), (messages) => calls(["flows_propose", { ...placeOf(messages), action: "send", data: REFUND }]), { content: "Check the card." }, { content: "It waits for a manager." }]);
+test("a press from the view moves the run, and the model hears of it in words", async () => {
+  const model = scripted([calls(["start_refund_request", {}]), (messages) => calls(["flows_propose", { ...placeOf(messages), action: "send", data: REFUND }]), { content: "Check the view." }, { content: "It waits for a manager." }]);
   const chat = createChat({ flows, model });
   const events = await all(chat.turn({ threadId: null, text: "Refund order 1004." }));
   const threadId = events[0].threadId;
-  const { run, step } = cardsOf(events).at(-1);
+  const { run, step } = viewsOf(events).at(-1);
 
-  const { _meta } = await chat.fromCard({ threadId, name: "flows_open", input: { run } });
-  const pressed = await chat.fromCard({ threadId, name: "flows_press", input: { run, step, action: "send", data: REFUND, code: _meta[CODE] } });
+  const { _meta } = await chat.fromView({ threadId, name: "flows_open", input: { run } });
+  const pressed = await chat.fromView({ threadId, name: "flows_press", input: { run, step, action: "send", data: REFUND, code: _meta[CODE] } });
   assert.equal(pressed.structuredContent.view.title, "Approve this refund?");
   assert.ok(pressed.structuredContent.view.step > step);
 
   await all(chat.turn({ threadId, text: "What now?" }));
   const said = chat.threads.get(threadId).messages.findLast(({ role }) => role === "user").content;
-  assert.match(said, /The person pressed a button on the card\. Now: Ask for a refund: Approve this refund\?/);
+  assert.match(said, /The person pressed a button on the view\. Now: Ask for a refund: Approve this refund\?/);
   assert.match(said, /What now\?$/);
   assert.ok(!JSON.stringify(chat.threads.get(threadId)).includes(_meta[CODE]));
   assert.ok(!JSON.stringify(chat.threads.get(threadId)).includes(pressed._meta[CODE]));
 });
 
-test("a press without the card's code is refused for a choice that can't be undone", async () => {
+test("a press without the view's code is refused for a choice that can't be undone", async () => {
   const model = scripted([calls(["start_refund_request", {}]), (messages) => calls(["flows_propose", { ...placeOf(messages), action: "send", data: REFUND }]), (messages) => calls(["flows_answer", { ...placeOf(messages), action: "send", data: REFUND }]), { content: "Please press it yourself." }]);
   const chat = createChat({ flows, model });
   const events = await all(chat.turn({ threadId: null, text: "Refund order 1004, and send it for me." }));
   const answer = events.filter(({ type }) => type === "TOOL_CALL_RESULT").at(-1);
-  assert.match(answer.content, /needs a press on the card itself/);
+  assert.match(answer.content, /needs a press on the view itself/);
   assert.ok(answer.metadata.error);
-  assert.equal(cardsOf(events).at(-1).title, "What should be refunded?");
+  assert.equal(viewsOf(events).at(-1).title, "What should be refunded?");
 });
 
 test("the model can't press, even if it names the tool", async () => {
@@ -121,11 +121,11 @@ test("the model is offered the flows tools, and not the press", async () => {
   assert.ok(offered.every((name) => name.startsWith("start_") || ["flows_runs", "flows_open", "flows_propose", "flows_answer"].includes(name)));
 });
 
-test("a card may only look and press", async () => {
+test("a view may only look and press", async () => {
   const chat = createChat({ flows, model: scripted([]) });
-  const refused = await chat.fromCard({ threadId: "none", name: "flows_propose", input: {} });
+  const refused = await chat.fromView({ threadId: "none", name: "flows_propose", input: {} });
   assert.equal(refused.isError, true);
-  assert.equal(refused.structuredContent.refused, "not_for_cards");
+  assert.equal(refused.structuredContent.refused, "not_for_views");
 });
 
 test("a thread keeps what was said, and a new page gets a new thread", async () => {
@@ -159,7 +159,7 @@ test("a tool call with no name is answered, and the thread stays in order", asyn
 
 test("a turn that fails before any answer is taken back, with its notes", async () => {
   let down = false;
-  const steps = scripted([calls(["start_refund_request", {}]), (messages) => calls(["flows_propose", { ...placeOf(messages), action: "send", data: REFUND }]), { content: "Check the card." }, { content: "It waits for a manager." }]);
+  const steps = scripted([calls(["start_refund_request", {}]), (messages) => calls(["flows_propose", { ...placeOf(messages), action: "send", data: REFUND }]), { content: "Check the view." }, { content: "It waits for a manager." }]);
   const model = async function* (...given) {
     if (down) throw Object.assign(new Error("down"), { problem: "Ollama didn't answer." });
     yield* steps(...given);
@@ -167,9 +167,9 @@ test("a turn that fails before any answer is taken back, with its notes", async 
   const chat = createChat({ flows, model });
   const events = await all(chat.turn({ threadId: null, text: "Refund order 1004." }));
   const threadId = events[0].threadId;
-  const { run, step } = cardsOf(events).at(-1);
-  const { _meta } = await chat.fromCard({ threadId, name: "flows_open", input: { run } });
-  await chat.fromCard({ threadId, name: "flows_press", input: { run, step, action: "send", data: REFUND, code: _meta[CODE] } });
+  const { run, step } = viewsOf(events).at(-1);
+  const { _meta } = await chat.fromView({ threadId, name: "flows_open", input: { run } });
+  await chat.fromView({ threadId, name: "flows_press", input: { run, step, action: "send", data: REFUND, code: _meta[CODE] } });
   const thread = chat.threads.get(threadId);
   const before = thread.messages.length;
 
@@ -183,7 +183,7 @@ test("a turn that fails before any answer is taken back, with its notes", async 
   await all(chat.turn({ threadId, text: "What now?" }));
   const roles = thread.messages.map(({ role }) => role);
   assert.ok(roles.every((role, index) => role !== "user" || roles[index - 1] !== "user"), "no two messages of the person in a row");
-  assert.match(thread.messages.findLast(({ role }) => role === "user").content, /The person pressed a button on the card\. Now: .*Approve this refund\?/s);
+  assert.match(thread.messages.findLast(({ role }) => role === "user").content, /The person pressed a button on the view\. Now: .*Approve this refund\?/s);
   assert.equal(thread.notes.length, 0);
 });
 
@@ -203,14 +203,14 @@ test("after Stop, the tool calls that are left don't run", async () => {
   const events = [];
   for await (const event of chat.turn({ threadId: null, text: "Three refunds.", signal: stop.signal })) {
     events.push(event);
-    // The person presses Stop when the first card shows.
+    // The person presses Stop when the first view shows.
     if (event.type === "CUSTOM") stop.abort();
   }
-  assert.equal(cardsOf(events).length, 1, "one flow was started, not three");
+  assert.equal(viewsOf(events).length, 1, "one flow was started, not three");
   assert.equal(events.filter(({ type }) => type === "TOOL_CALL_START").length, 1);
   const { messages } = chat.threads.get(events[0].threadId);
   assert.deepEqual(messages.map(({ role }) => role), ["system", "user", "assistant", "tool", "tool", "tool"]);
   assert.deepEqual(messages.slice(-2).map(({ content }) => content), ["The person stopped this before it ran.", "The person stopped this before it ran."]);
   const waiting = await flows.call("flows_runs", { group: "for_you" });
-  assert.ok(waiting.content[0].text.includes(cardsOf(events)[0].run));
+  assert.ok(waiting.content[0].text.includes(viewsOf(events)[0].run));
 });

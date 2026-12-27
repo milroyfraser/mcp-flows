@@ -6,7 +6,7 @@
 
 import { randomUUID } from "node:crypto";
 import { turnEvents } from "./events.js";
-import { mayCardCall, mayModelCall, toolsForModel, viewOf, wordsOf } from "./tools.js";
+import { mayViewCall, mayModelCall, toolsForModel, viewOf, wordsOf } from "./tools.js";
 
 const MOST_STEPS = 8;
 const MOST_THREADS = 100;
@@ -15,12 +15,12 @@ const GAVE_UP = `I stopped after ${MOST_STEPS} steps and didn't finish. Say what
 export const SYSTEM = `You are the assistant in a chat on a web page. You help one person run flows: fixed steps that you follow with tools. Some steps need the person.
 
 - When the person wants something a flow does, start that flow with its start tool.
-- A run stops at a card when the person has to decide. The person sees every card in this chat, right under your answer. Never decide for them.
-- A card has no boxes to type in. When a choice needs values, take them from what the person said and pass them on with flows_propose. If something is missing, ask for it. Never make a value up.
+- A run stops at a view when the person has to decide. The person sees every view in this chat, right under your answer. Never decide for them.
+- A view has no boxes to type in. When a choice needs values, take them from what the person said and pass them on with flows_propose. If something is missing, ask for it. Never make a value up.
 - Money is an object in cents: 129 euro is { "cents": 12900, "currency": "EUR" }. An ID is a string: "1004".
-- After flows_propose, tell the person to check the values on the card and press the button there. Only their own press confirms.
+- After flows_propose, tell the person to check the values on the view and press the button there. Only their own press confirms.
 - If a tool refuses, read why, fix what you passed, and try once more.
-- Answer in one or two short sentences. Don't repeat what the card shows.`;
+- Answer in one or two short sentences. Don't repeat what the view shows.`;
 
 export function createChat({ flows, model, onProblem = () => {} }) {
   const threads = new Map();
@@ -41,13 +41,13 @@ export function createChat({ flows, model, onProblem = () => {} }) {
   async function* turn({ threadId, text, signal }) {
     const [id, thread] = threadOf(threadId);
     const events = turnEvents({ threadId: id });
-    // What the person did on a card since the last turn, in the engine's words for a model.
+    // What the person did on a view since the last turn, in the engine's words for a model.
     const notes = thread.notes.splice(0);
     const before = thread.messages.length;
     let stepsDone = 0;
     yield* events.started();
     try {
-      thread.messages.push({ role: "user", content: [...notes.map((note) => `(The person pressed a button on the card. Now: ${note})`), text].join("\n\n") });
+      thread.messages.push({ role: "user", content: [...notes.map((note) => `(The person pressed a button on the view. Now: ${note})`), text].join("\n\n") });
       const tools = toolsForModel(await flows.tools());
 
       let more = true;
@@ -94,14 +94,14 @@ export function createChat({ flows, model, onProblem = () => {} }) {
     }
   }
 
-  // A call from a card's frame. The answer goes back whole, with the code, and only there.
-  async function fromCard({ threadId, name, input }) {
-    if (!mayCardCall(name)) return { isError: true, content: [{ type: "text", text: "A card can't call this." }], structuredContent: { refused: "not_for_cards", message: "A card can't call this." } };
+  // A call from a view's frame. The answer goes back whole, with the code, and only there.
+  async function fromView({ threadId, name, input }) {
+    if (!mayViewCall(name)) return { isError: true, content: [{ type: "text", text: "A view can't call this." }], structuredContent: { refused: "not_for_views", message: "A view can't call this." } };
     const result = await flows.call(name, input ?? {});
     // The model hears what the press led to with the person's next message. Never the code.
     if (name === "flows_press" && viewOf(result) && threads.has(threadId)) threads.get(threadId).notes.push(wordsOf(result));
     return result;
   }
 
-  return { turn, fromCard, threads };
+  return { turn, fromView, threads };
 }

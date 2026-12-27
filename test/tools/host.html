@@ -1,10 +1,10 @@
 <!doctype html>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Card preview</title>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>View preview</title>
 <style>body{margin:24px;font:14px system-ui;background:#eee}iframe{width:100%;max-width:720px;border:1px solid #bbb;border-radius:12px;background:#fff}pre{white-space:pre-wrap;font-size:12px}</style>
 <iframe id="frame" sandbox="allow-scripts" height="300"></iframe>
 <h3>What the model would see</h3><pre id="model"></pre>
 <script type="module">
-// A stand-in for a client that shows cards, to look at one without Claude. See host.js.
+// A stand-in for a client that shows views, to look at one without Claude. See host.js.
 const frame = document.getElementById("frame");
 const seen = document.getElementById("model");
 const theme = new URLSearchParams(location.search).get("theme") ?? "light";
@@ -12,7 +12,7 @@ let last = 0;
 const mcp = async (method, params) => (await fetch("/mcp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ method, params, id: ++last }) })).json();
 const send = (message) => frame.contentWindow.postMessage({ jsonrpc: "2.0", ...message }, "*");
 window.log = [];
-// The step the card is at, and a card drawn for a result as a client would draw it.
+// The step the view is at, and a view drawn for a result as a client would draw it.
 let view = null;
 const show = (result) => {
   if (result.structuredContent?.view) view = result.structuredContent.view;
@@ -41,5 +41,5 @@ window.addEventListener("message", async ({ data, source }) => {
   else if (data.method === "ui/notifications/size-changed") frame.height = data.params.height;
   else if (data.id !== undefined) send({ id: data.id, result: {} });
 });
-frame.srcdoc = await (await fetch("/card")).text();
+frame.srcdoc = await (await fetch("/view")).text();
 </script>

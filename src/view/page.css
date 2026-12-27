@@ -21,6 +21,8 @@ main { padding: 20px; }
 h1 { margin: 2px 0 0; font-size: 19px; line-height: 1.35; font-weight: 600; text-wrap: balance; }
 .over { margin: 0; font-size: 13px; color: var(--muted); }
 .ended .over::after { content: " · finished"; color: var(--good); }
+/* A view that is still checking where its run is shows the step greyed. */
+.checking :is(.over, h1, .fields, .more) { opacity: .55; }
 .fields { display: grid; gap: 16px; margin-top: 18px; }
 .field { display: grid; gap: 5px; min-width: 0; }
 .label { font-size: 13px; font-weight: 600; color: var(--muted); }

@@ -180,15 +180,15 @@ A permission's name is shaped like an OAuth scope: a thing, a colon and what may
 | Type | What it does |
 | --- | --- |
 | `work` | Calls one server tool with the fields `takes` names, and keeps what it gives |
-| `wait` | Waits for a person at a card, or only for time. It MUST have a `time_limit`, such as `30s`, `10m`, `2h` or `3d` |
-| `end` | Ends the run. It MAY have a card with no actions |
+| `wait` | Waits for a person at a view, or only for time. It MUST have a `time_limit`, such as `30s`, `10m`, `2h` or `3d` |
+| `end` | Ends the run. It MAY have a view with no actions |
 
 Every flow also has two states that a file can't define:
 
 - `needs_person`: something went wrong, or nothing fits, and the owner has to look.
 - `cancelled`: a person stopped the run.
 
-A card says which fields it shows, which actions it has, and which fields each action needs. It MUST also have a plain text version. A card says nothing about looks.
+A view says which fields it shows, which actions it has, and which fields each action needs. It MUST also have a plain text version. A view says nothing about looks.
 
 Fields are flat. The types are `string`, `text`, `integer`, `number`, `boolean`, `url`, `date` and `money`, or a fixed set of words. Money is whole cents and a currency: `{ "cents": 1250, "currency": "EUR" }`.
 
@@ -201,6 +201,7 @@ Fields are flat. The types are `string`, `text`, `integer`, `number`, `boolean`,
 | `action` | On a person's line: the action that takes it |
 | `rule` | The name of a function on the server that reads the run's data and gives true or false |
 | `limit_exception` | `true` lets a `system` line lead to a tool that can't be undone (section 5.4) |
+| `forgets` | A list of states whose results are dropped when a run takes the line, so a run that goes back doesn't read an earlier round. The history of the run names them |
 
 - A `system` line MUST have a rule. A rule is code, never a model's judgment.
 - Only a person's line, or time running out, leaves a `wait` state.
@@ -212,7 +213,7 @@ Fields are flat. The types are `string`, `text`, `integer`, `number`, `boolean`,
 A server MUST refuse to load a flow unless all of this holds:
 
 1. Every state can be reached, and can reach an end.
-2. Every wait has a time limit. Every card has a text version. Every action on a card leads somewhere.
+2. Every wait has a time limit. Every view has a text version. Every action on a view leads somewhere.
 3. Every name in the map points to something real, and every field comes from a place with the right type.
 4. Each server tool says whether it only reads and whether its work can be undone. The engine uses the four MCP tool annotations for this [S17].
 5. A tool that can't be undone has a person's line right before it. The only other way is a `system` line with `limit_exception` and a real rule, which the publisher has to accept.
@@ -223,7 +224,7 @@ MCP calls tool annotations hints that a client shouldn't trust from an unknown s
 
 #### 5.5 The public part
 
-The public part is what a client may have: the name, version, title, description, input and permissions; each state's type, title, time limit and card (its fields and actions); and each line's `from`, `to`, `who` and `action`.
+The public part is what a client may have: the name, version, title, description, input and permissions; each state's type, title, time limit and view (its fields and actions); and each line's `from`, `to`, `who` and `action`.
 
 A server MUST NOT put rules, tool names, `takes`, prompts or connection names in it. They say how the work is done, which a client doesn't need.
 
@@ -238,7 +239,7 @@ A server MUST NOT put rules, tool names, `takes`, prompts or connection names in
 - A server tool has a time limit: 60 seconds in the engine, or the tool's own.
 - The server MUST NOT repeat a server tool by itself. When one fails, gives something unexpected, or the server stops while one runs, the run goes to `needs_person`. Only a person can find out whether the work was done.
 - A run that enters the same state too often goes to `needs_person`. The engine's limit is 20 times.
-- Every start, move, tool call and action is kept in the run's history, with who did it. For an action it also keeps whether it came with a proof (`card`) or without one (`text`).
+- Every start, move, tool call and action is kept in the run's history, with who did it. For an action it also keeps whether it came with a proof (`view`) or without one (`text`).
 
 `flows/runs/list` gives the person's runs: first the ones that wait for them, then the rest, newest first. It takes an optional `group`, and gives `runs` and `more`, the number of older runs it left out. The engine gives 50 at most.
 
@@ -293,9 +294,13 @@ The engine has both, and has them as tools too (see [The tool form](#the-tool-fo
 - A step is made for one person. `actions` holds only what that person may do now, by their permissions. Another person may see other actions for the same run.
 - `final` is worked out by the server from the map. An action is final when one of its lines leads to a state from which a tool that can't be undone can be reached by `system` lines and timeouts alone. On a run that was handed over, the steps that go on without a person count as such lines too, so more actions are final there. That stays so when the server's level goes back to asking.
 - `blocked` means the action exists but its rule says no right now.
-- Three actions exist outside the map. `cancel` is there for the person who started the run and for the owner, while the run is open. `try_again` is there for the owner when the run is in `needs_person`. `hand_over` lets the run go on without a person at the steps its map marks for that (Q9). It is always final, and it is there only where the server's level allows it, for a person who holds the permission of every marked choice. A card's own action of the same name comes first.
+- `needs` names the action's fields that nobody has given yet. A field the step already shows a value for is not one of them: a proposal takes that value over. A client lists only these as missing.
+- `has` names the action's fields that the step shows a fitting value for. A field in neither list may be left out and has no value yet. A client MUST NOT say of such a field that it has a value.
+- `title` is the step's title for the person the run waits for. For anyone else, while the run waits for someone, it is the flow's title: a step's title is a question to the person who can answer it. The server does this, so every client gets the same.
+- Three actions exist outside the map. `cancel` is there for the person who started the run and for the owner, while the run is open. `try_again` is there for the owner when the run is in `needs_person`. `hand_over` lets the run go on without a person at the steps its map marks for that (Q9). It is always final, and it is there only where the server's level allows it, for a person who holds the permission of every marked choice. A view's own action of the same name comes first.
 - `handedOver` says whether the run was handed over, and the server's level still lets it go on by itself.
 - A marked step may carry a rule of its own. The run makes the marked choice only when that rule and the rule on the choice's line both say yes. A person's own choice does not go by the mark's rule. What is final does not go by it either, because it may say yes later. The step's data records that the choice was made with nobody there, so what follows can check more.
+- A handover covers what the person saw. It ends when the run takes a line that `forgets` the state the run was at when it was handed over. The history says so, and the run can be handed over again. Another person's action on the run does not end it.
 - A handover holds the permissions the person had when they handed over. Only the choices of those permissions are made. It is not checked again when that person's permissions change later: the handover is a decision they made then, and it is in the history.
 - `text` says the same as the fields, in words. It is for the model, and for a client that can't draw a step.
 
@@ -307,14 +312,28 @@ The engine gives a step this way, and gives the proof only to a client that said
 
 A client that named the extension:
 
-- MUST draw a waiting step itself, in its own interface, from `fields`, `actions` and `text`. The page or card comes from the client, not from the server and not from the model.
+- MUST draw a waiting step itself, in its own interface, from `fields`, `actions` and `text`. The page or view comes from the client, not from the server and not from the model.
 - SHOULD show `fields` as labels and values in two columns, `text` as a summary, and each action as a button. An action with fields gets a small form made from the field types.
 - MUST show every action the step has, also `cancel`, and MUST NOT add one.
 - SHOULD keep the step in view beside the chat, and ask for it again with `flows/step` after each move, so it is never out of date.
+- SHOULD treat what it draws as the view of one step of one run, in one of five states:
+
+  | State | Shows | Buttons |
+  | --- | --- | --- |
+  | checking | The step, greyed | Off until the server answers |
+  | yours | The step and its choices | On |
+  | with someone else | The flow's title, and who the run waits for, from `waitsForWords`. Not the step's title: that is a question to someone else | Only the side choices the person still has, such as `cancel` |
+  | moved | That this step is done, and one line that says where the run is now | None |
+  | finished | How the run ended | None |
+
+  A run whose server is working is not a sixth state: a view that follows the run stays in checking, and asks again after a wait, until the run stops somewhere. It gives up after a while and says so, and it doesn't ask while it can't be seen.
+- SHOULD keep a view fresh by one rule: a finished view never asks for its step again. Any other view asks once when it comes into view, and after a refused choice.
+- SHOULD leave checking only when the server gave a step, or said the run is no longer with this person. On any other answer, or none, every button stays off.
+- SHOULD let a view follow its run only through the person's own choice on it. A view that finds the run went on without it becomes moved, and stays moved until its host gives it a newer step. Its words don't assume an assistant.
 - MAY give `text`, the field values and the actions' names to the model, so the model can explain the step.
 - MUST NOT give the proof to the model, or put it anywhere the model can read.
 
-**Not built yet:** no client draws a step from the data in this way through MCP. Today one MCP App page, served by the engine, draws every card inside AI clients [S12]. The engine's own web page draws the same step data with no model at all, which shows that the data is enough. Whether fixed, client-drawn cards are the right choice is Q2.
+**Not built yet:** no client draws a step from the data in this way through MCP. Today one MCP App page, served by the engine, draws every view inside AI clients [S12], with the five states and the one rule above. The engine's own web page draws the same step data with no model at all, which shows that the data is enough. Whether fixed, client-drawn views are the right choice is Q2.
 
 #### `flows/act`
 
@@ -366,9 +385,9 @@ The server MUST check all of this on every `flows/act`, whatever the client show
 
 1. The request comes from a person the server knows, and their permissions are read at the time of the call.
 2. The run exists, and its flow version is loaded.
-3. `step` is the run's step now, and the run waits at a card.
+3. `step` is the run's step now, and the run waits at a view.
 4. The wait's time has not passed.
-5. The card has this action.
+5. The view has this action.
 6. The person holds the permission of a line that this action takes.
 7. `data` fits the action's fields. Anything else is refused, not dropped.
 8. A rule on one of those lines says yes.
@@ -391,16 +410,16 @@ A `flows/` method that the server refuses gives a JSON-RPC error. `data.reason` 
 | `version_missing` | The run's flow version isn't loaded |
 | `not_allowed` | The person's permissions don't allow this |
 | `bad_data` | The input or the action's fields don't fit |
-| `outdated_card` | The step is not the run's step any more. Ask for the step again |
+| `outdated_view` | The step is not the run's step any more. Ask for the step again |
 | `too_late` | The wait's time has passed |
-| `no_action` | The card has no such action |
+| `no_action` | The view has no such action |
 | `not_now` | A rule says no |
-| `needs_card` | A final action came with no valid proof |
+| `needs_view` | A final action came with no valid proof |
 | `rule_failed` | A rule broke. Nothing was changed |
 | `failed` | Something else went wrong. The details stay on the server |
 
-- A client that gets `outdated_card` SHOULD ask for the step again and show it.
-- A client that gets `needs_card` MUST NOT try again as text. It shows the step and waits for the person.
+- A client that gets `outdated_view` SHOULD ask for the step again and show it.
+- A client that gets `needs_view` MUST NOT try again as text. It shows the step and waits for the person.
 - A client that didn't say `proof: true` can't send a final action at all. The engine's `message` then tells the person to open the run on the server's own page.
 - A server tool that fails is not an error of the call. The run goes to `needs_person`, and the step says so in `problem`.
 
@@ -449,11 +468,11 @@ A server SHOULD also offer flows as plain tools, so they work in any MCP client.
 | `start_<name>`, such as `start_refund_request` | Starts a run. Its input schema is the flow's input |
 | `flows_runs` | Lists the person's runs, by group |
 | `flows_open` | Gives a run's step |
-| `flows_propose` | Passes on the values the person gave for one action. It chooses nothing: the card shows them, and the person's press sends them |
+| `flows_propose` | Passes on the values the person gave for one action. It chooses nothing: the view shows them, and the person's press sends them |
 | `flows_answer` | Passes on a choice as text. It takes no proof, so the server refuses a final action |
-| `flows_press` | Used by the card alone. It takes the proof |
+| `flows_press` | Used by the view alone. It takes the proof |
 
-- Each result has three parts: `content` holds the text for the model, `structuredContent` holds the step, and `_meta` holds the proof.
+- Each result has three parts: `content` holds the text for the model, `structuredContent` holds the step, and `_meta` holds the proof. The step is also given as JSON in the last text block of `content`, as MCP asks of a server, because some clients pass on only the text to a view. The proof is never put there.
 - The tools that give a step link to one MCP App page with `_meta.ui.resourceUri` [S12]. The page draws the step and calls `flows_press`.
 - `flows_press` has `visibility: ["app"]`, which keeps it out of the model's list of tools [S12]. That is only tidy. The proof is what protects it.
 - A client with neither flows nor MCP Apps gets the text, and can only use `flows_answer`. So in such a client a final action can't be taken at all. The person opens the run in another client or on the server's own page.
@@ -493,7 +512,7 @@ These files hold the parts this document describes:
 - `src/engine.js`: runs, steps, the proof, and every check on a call.
 - `src/manifest.js`: versions, and the public part.
 - `src/extension.js`: the `flows/` methods.
-- `src/mcp.js` and `src/card/page.js`: the tools and the MCP App card.
+- `src/mcp.js` and `src/view/page.js`: the tools and the MCP App view.
 - `src/web.js`: the web page that draws the same step with no model.
 - `src/login.js`: sign-in with OAuth.
 

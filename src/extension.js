@@ -36,11 +36,11 @@ const CURSOR = { type: "string", maxLength: 200 };
 const GROUPS = ["for_you", "started", "acted", "finished", "watching"];
 
 // What a client that said it can't keep the proof from the model is told, when a choice needs one.
-// The general words would send the person to a card that can't take the choice either.
+// The general words would send the person to a view that can't take the choice either.
 const NO_PROOF_HERE = "This can't be undone, and this client said it can't keep the proof from the model. Open the run on the server's own page to choose.";
 export function refusalFor(error, context) {
   const said = flowsOf(context);
-  return error.code === "needs_card" && said && said.proof !== true ? NO_PROOF_HERE : error.message;
+  return error.code === "needs_view" && said && said.proof !== true ? NO_PROOF_HERE : error.message;
 }
 
 // `userOf` gives the person behind a request, as for the tools.

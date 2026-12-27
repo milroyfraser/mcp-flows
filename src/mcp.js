@@ -1,10 +1,10 @@
-// The MCP address. Each flow is one tool that starts a run and gives the first card. A
-// button on the card calls flows_press, which gives the next one.
+// The MCP address. Each flow is one tool that starts a run and gives the first view. A
+// button on the view calls flows_press, which gives the next one.
 //
 // A tool's result has three parts, for three readers:
-//   content            words, for the model and for a client that can't show cards
-//   structuredContent  what the card shows
-//   _meta              the card's code. It's the part the spec keeps from the model
+//   content            words, for the model and for a client that can't show views
+//   structuredContent  what the view shows
+//   _meta              the view's code. It's the part the spec keeps from the model
 // So the code may only ever be put in _meta. See engine.js for what it's for.
 
 import { createMcpHandler, fromJsonSchema, McpServer } from "@modelcontextprotocol/server";
@@ -15,9 +15,9 @@ import { limitExceptions } from "./map.js";
 import { Refusal } from "./refusal.js";
 import { jsonSchemaOf } from "./shape.js";
 
-export const CARD = "ui://mcp-flows/card.html";
+export const VIEW = "ui://mcp-flows/view.html";
 export const CODE = "mcp-flows/code";
-const CARD_TYPE = "text/html;profile=mcp-app";
+const VIEW_TYPE = "text/html;profile=mcp-app";
 const NAME = "mcp-flows";
 const VERSION = "0.1.0";
 
@@ -32,7 +32,11 @@ const formOf = (type) => (type.replace("?", "") === "money" ? `money, as { "cent
 
 export const toolNameOf = (flow) => `start_${flow.replaceAll(/[.-]/g, "_")}`;
 
-// `page` is the card's HTML. `userOf` gives the person behind a request, from what the tool was called with.
+// `page` is the view's HTML. `userOf` gives the person behind a request, from what the tool was called with.
+// MCP asks a server to give its structured content as text too, for a client that passes on
+// only the text. Some clients give a view just that, so the view reads it from here.
+const inText = (structured) => ({ type: "text", text: JSON.stringify(structured) });
+
 export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
   // A flow only an event can start gets no tool.
   const offered = [...newestOf(engine.flows()).values()].filter(({ manifest }) => manifest.starts);
@@ -44,13 +48,23 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
   function shown(id, user, context, already = false) {
     const said = flowsOf(context);
     const { view, code } = engine.show(id, user);
-    const choices = view.actions.map(({ name, label, fields, final, blocked }) => {
-      const notes = [fields.length && `needs ${fields.map(({ name: field, type }) => (Array.isArray(type) ? `${field}: ${type.join(" or ")}` : `${field}: ${formOf(type)}`)).join(", ")}, which you pass with flows_propose`, final && "only on the card", blocked && "not possible now"].filter(Boolean);
+    const typed = (fields) => fields.map(({ name: field, type }) => (Array.isArray(type) ? `${field}: ${type.join(" or ")}` : `${field}: ${formOf(type)}`)).join(", ");
+    const choices = view.actions.map(({ name, label, fields, needs, has = [], final, blocked }) => {
+      // Only what nobody has given yet is needed. What the step already has can be changed, and
+      // a field that may stay empty is only offered.
+      const missing = fields.filter(({ name: field }) => !needs || needs.includes(field));
+      const there = fields.filter((field) => !missing.includes(field) && has.includes(field.name));
+      const free = fields.filter((field) => !missing.includes(field) && !there.includes(field));
+      const notes = [missing.length && `needs ${typed(missing)}, which you pass with flows_propose`, there.length && `already has ${typed(there)}, which flows_propose can change`, free.length && `can take ${typed(free)}, with flows_propose`, final && "only on the view", blocked && "not possible now"].filter(Boolean);
       return `- ${name}: ${label}${notes.length ? ` (${notes.join("; ")})` : ""}`;
     });
-    const proposed = view.draft && `Proposed for ${view.draft.action}: ${JSON.stringify(Object.fromEntries(view.draft.fields.map(({ name, value }) => [name, value])))}. The card shows this. ${view.draft.missing.length ? `Still needed: ${view.draft.missing.map(({ name }) => name).join(", ")}. Ask the person, then propose those too.` : "The person confirms it there."}`;
-    const words = [already && "The person already has an open run for this. No new one was started: this is the open one, where it was left. Tell them so.", `${view.flow}: ${view.title}`, view.text, choices.length && `The person can choose:\n${choices.join("\n")}\nWait for them. Don't choose for them.`, proposed, `Run ${view.run}, step ${view.step}.`];
-    return { content: [{ type: "text", text: words.filter(Boolean).join("\n\n") }], structuredContent: { view }, ...(said && said.proof !== true ? {} : { _meta: { [CODE]: code } }) };
+    const proposed = view.draft && `Proposed for ${view.draft.action}: ${JSON.stringify(Object.fromEntries(view.draft.fields.map(({ name, value }) => [name, value])))}. The view shows this, so don't repeat the values in your answer. ${view.draft.missing.length ? `Still needed: ${view.draft.missing.map(({ name }) => name).join(", ")}. Ask the person, then propose those too.` : "The person confirms it there."}`;
+    // The step's title is a question to the person the run waits for. For anyone else it would
+    // read as their own, so they get who the run waits for, which is all their `text` says.
+    const theirs = view.group !== "for_you" && view.status === "waiting";
+    const waits = view.waits_for_words.length ? `waits for someone who may ${view.waits_for_words.join(" or ")}` : "waiting";
+    const words = [already && "The person already has an open run for this. No new one was started: this is the open one, where it was left. Tell them so.", theirs ? `${view.flow}: ${waits}.` : `${view.flow}: ${view.title}`, (!theirs || !view.waits_for_words.length) && view.text, choices.length && `The person can choose:\n${choices.join("\n")}\nWait for them. Don't choose for them.`, proposed, `Run ${view.run}, step ${view.step}.`];
+    return { content: [{ type: "text", text: words.filter(Boolean).join("\n\n") }, inText({ view })], structuredContent: { view }, ...(said && said.proof !== true ? {} : { _meta: { [CODE]: code } }) };
   }
 
   // What went wrong, in words a person can use. Anything unexpected stays on the server.
@@ -60,7 +74,7 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
     } catch (error) {
       if (!(error instanceof Refusal)) onProblem(error);
       const { code, message } = error instanceof Refusal ? { code: error.code, message: refusalFor(error, context) } : { code: "failed", message: "Something went wrong on the server." };
-      return { isError: true, content: [{ type: "text", text: message }], structuredContent: { refused: code, message } };
+      return { isError: true, content: [{ type: "text", text: message }, inText({ refused: code, message })], structuredContent: { refused: code, message } };
     }
   };
 
@@ -69,8 +83,8 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
     return shown(run, user, context);
   }
 
-  const RUN = { run: { type: "string", description: "The run's ID." }, step: { type: "integer", description: "The step the card was made for." }, action: { type: "string", description: "The choice, by its name." }, data: { type: "object", description: "What the choice needs, by field." } };
-  const ui = { ui: { resourceUri: CARD } };
+  const RUN = { run: { type: "string", description: "The run's ID." }, step: { type: "integer", description: "The step the view was made for." }, action: { type: "string", description: "The choice, by its name." }, data: { type: "object", description: "What the choice needs, by field." } };
+  const ui = { ui: { resourceUri: VIEW } };
 
   // A server is made for each request, so each person is offered only the flows they may start,
   // the same way the web page lists them. Someone who can't be told gets none.
@@ -83,9 +97,9 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
     }
     const server = new McpServer(
       { name: NAME, version: VERSION },
-      { instructions: "These tools run flows: fixed steps that an AI client follows. Some steps need a person. A run stops at a card when a person has to decide. Never decide for the person: show them the card, or tell them what it says and what they can choose. A card has no boxes to type in. When a choice needs values, ask the person in the chat, pass what they said with flows_propose, and let them confirm on the card. Never make values up. Choices marked \"only on the card\" can't be passed on as text." , extensions: [flowsExtension({ engine, userOf, onProblem })] },
+      { instructions: "These tools run flows: fixed steps that an AI client follows. Some steps need a person. A run stops at a view when a person has to decide. Never decide for the person. A client that draws the view already shows them its values and its choices, so don't list those again: say in one short line what waits for them. Only where no view is drawn, tell them what it says and what they can choose. A view has no boxes to type in. When a choice needs values, ask the person in the chat, pass what they said with flows_propose, and let them confirm on the view. Never make values up. Choices marked \"only on the view\" can't be passed on as text." , extensions: [flowsExtension({ engine, userOf, onProblem })] },
     );
-    server.registerResource("card", CARD, { mimeType: CARD_TYPE, description: "Shows the card of a run." }, async () => ({ contents: [{ uri: CARD, mimeType: CARD_TYPE, text: page, _meta: { ui: { prefersBorder: true } } }] }));
+    server.registerResource("view", VIEW, { mimeType: VIEW_TYPE, description: "Shows the view of a run." }, async () => ({ contents: [{ uri: VIEW, mimeType: VIEW_TYPE, text: page, _meta: { ui: { prefersBorder: true } } }] }));
 
     for (const definition of offered.filter(({ manifest }) => manifest.starts.some((permission) => permissions.includes(permission)))) {
       const { flow, version, title, description, input } = definition.manifest;
@@ -121,7 +135,8 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
           try {
             const { view } = engine.show(id, user);
             const waits = kind !== "for_you" && view.waits_for_words.length ? ` Waits for someone who may ${view.waits_for_words.join(" or ")}.` : "";
-            return `- ${GROUPS[kind]}: ${view.flow}: ${view.title}.${waits} Run ${id}`;
+            // Someone the run doesn't wait for isn't given the question of the step.
+            return `- ${GROUPS[kind]}: ${view.flow}${kind !== "for_you" && view.status === "waiting" ? "" : `: ${view.title}`}.${waits} Run ${id}`;
           } catch {
             return `- ${GROUPS[kind]}: a run whose flow version isn't loaded. Run ${id}`;
           }
@@ -132,14 +147,14 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
     );
     server.registerTool(
       "flows_open",
-      { title: "Open a run", description: "Shows the card of a run.", inputSchema: fromJsonSchema({ type: "object", properties: { run: RUN.run }, required: ["run"], additionalProperties: false }), annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }, _meta: ui },
+      { title: "Open a run", description: "Shows the view of a run.", inputSchema: fromJsonSchema({ type: "object", properties: { run: RUN.run }, required: ["run"], additionalProperties: false }), annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }, _meta: ui },
       answer(async ({ run }, user, context) => shown(run, user, context)),
     );
     server.registerTool(
       "flows_propose",
       {
         title: "Propose values for a choice",
-        description: "Passes on the values the person gave in the chat for one choice of a card, such as a reason or a new amount. It chooses nothing: the card shows the values, and the person confirms them there. A value you leave out stays as the card shows it, so pass what you have and add the rest when the person says it. Only pass what the person said.",
+        description: "Passes on the values the person gave in the chat for one choice of a view, such as a reason or a new amount. It chooses nothing: the view shows the values, and the person confirms them there. A value you leave out stays as the view shows it, so pass what you have and add the rest when the person says it. Only pass what the person said.",
         inputSchema: fromJsonSchema({ type: "object", properties: RUN, required: ["run", "step", "action", "data"], additionalProperties: false }),
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         _meta: ui,
@@ -150,7 +165,7 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
       "flows_answer",
       {
         title: "Pass on an answer",
-        description: "Passes on what the person chose, for a client that can't show cards. Only use it after the person said their choice. Choices that can't be undone are refused here.",
+        description: "Passes on what the person chose, for a client that can't show views. Only use it after the person said their choice. Choices that can't be undone are refused here.",
         inputSchema: fromJsonSchema({ type: "object", properties: RUN, required: ["run", "step", "action"], additionalProperties: false }),
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
         _meta: ui,
@@ -160,12 +175,12 @@ export function createMcp({ engine, page, userOf, onProblem = () => {} }) {
     server.registerTool(
       "flows_press",
       {
-        title: "Press a button on a card",
-        description: "Used by the card itself.",
+        title: "Press a button on a view",
+        description: "Used by the view itself.",
         inputSchema: fromJsonSchema({ type: "object", properties: { ...RUN, code: { type: "string" } }, required: ["run", "step", "action", "code"], additionalProperties: false }),
         annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
         // Keeps it out of the model's list. That's only tidy: the code is what protects it.
-        _meta: { ui: { resourceUri: CARD, visibility: ["app"] } },
+        _meta: { ui: { resourceUri: VIEW, visibility: ["app"] } },
       },
       answer(press),
     );
