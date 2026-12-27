@@ -76,7 +76,7 @@ const failed = await engine.recover();
 if (failed.length) onProblem(`These runs couldn't go on: ${failed.join(", ")}`);
 const stopClock = startClock(engine, { onProblem });
 
-const everyPermission = [...new Set(flows.flatMap(({ manifest, tools }) => [...(manifest.starts ?? []), manifest.owner, ...manifest.lines.map(({ who }) => who), ...Object.values(tools).flatMap(({ examplesOwner }) => examplesOwner ?? [])]))].filter((permission) => permission !== "system");
+const everyPermission = [...new Set(flows.flatMap(({ manifest, tools }) => [...(manifest.starts ?? []), manifest.owner, ...manifest.lines.map(({ permission }) => permission).filter(Boolean), ...Object.values(tools).flatMap(({ examplesOwner }) => examplesOwner ?? [])]))].filter((permission) => permission !== "system");
 
 // The address has the port in it, and the port is only known once it listens.
 const login = {};

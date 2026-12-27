@@ -18,7 +18,7 @@ The map holds names and places, never code or sums. `test/fixtures/refund` is a 
 | `flow`, `version` | The name, such as `refund.request`, and a version such as `1.0.0` |
 | `title`, `description` | For people, and for the AI client that offers the flow |
 | `input` | The shape of what a run starts with |
-| `permissions` | Each permission the flow names, with what it lets someone do, such as `{ "refunds:approve": "approve a refund" }`. The words finish the sentence "someone who may ...". Every permission in `starts`, `owner`, a line's `who` and a tool's `examplesOwner` must be here, and nothing else. See [Who may do what](../guide/06-who-may-do-what.md) |
+| `permissions` | Each permission the flow names, with what it lets someone do, such as `{ "refunds:approve": "approve a refund" }`. The words finish the sentence "someone who may ...". Every permission in `starts`, `owner`, a line's `permission` and a tool's `examplesOwner` must be here, and nothing else. See [Who may do what](../guide/06-who-may-do-what.md) |
 | `starts` | The permissions that may start a run. It can be left out when there's a `starts_on` |
 | `starts_on` | The event that starts a run, such as `{ "connection": "payments", "event": "payment.failed" }` |
 | `unique` | What a run is about, as a list of field names, such as `["order_id"]`. The same person then has one open run for it. `[]` means one open run for each person. See [One open run for one thing](../guide/05-running-and-waiting.md#one-open-run-for-one-thing) |
@@ -52,10 +52,10 @@ Where the marked choice can lead to a tool that can't be undone, the mark must h
 | Part | Meaning |
 | --- | --- |
 | `from`, `to` | The two states |
-| `who` | A permission, such as `refunds:approve`, or `system` |
-| `action` | For a person: the view's action that moves the run |
-| `rule` | The name of a code function that reads the run's data and gives true or false. A system line must have one. `always` is built in |
-| `limit_exception` | `true` lets a system line lead to a tool that can't be undone. It needs a real rule, and the publisher has to accept it |
+| `permission` | On a person's line: the permission it needs, such as `refunds:approve` |
+| `action` | On a person's line: the view's action that moves the run |
+| `rule` | The name of a code function that reads the run's data and gives true or false. The engine's own line must have one. `always` is built in |
+| `limit_exception` | `true` lets one of the engine's own lines lead to a tool that can't be undone. It needs a real rule, and the publisher has to accept it |
 | `forgets` | A list of states. When a run takes the line, what those states gave is dropped, so a second round doesn't read the first. See [Going back](../guide/03-writing-a-flow.md#going-back) |
 
 About `forgets`:
@@ -63,7 +63,14 @@ About `forgets`:
 - It belongs to lines only. A state's `on_timeout` can't forget. Let it lead to a `work` state, and put `forgets` on the line after that.
 - The check follows the lines. A forgotten state has no value until the run has passed it again. A state that can be reached before that, and takes a value from it, needs a second place in `takes` or a type that may be left out.
 - The run's history names the states a move forgot.
-- A handover ends when a line forgets the state the run was at when it was handed over, or a marked state the run has been at since. The run then asks a person at its marked steps again, and can be handed over again.
+- A handover ends when a line forgets the state the run was at when it was handed over, or a marked state the run has been at since. It also ends when the run comes back to a marked state without such a line. The run then asks a person at its marked steps again, and can be handed over again.
+
+A person's line names the permission it needs, and the action that takes it. A line with no `action` is the engine's own: it has no `permission`, and the engine takes it by itself when its rule says yes.
+
+```json
+{ "from": "review", "to": "rejected", "permission": "refunds:approve", "action": "reject" }
+{ "from": "look_up", "to": "sort_reason", "rule": "always" }
+```
 
 The first line in the file that fits is followed. If none fits, the run goes to `needs_person`.
 
