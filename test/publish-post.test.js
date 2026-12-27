@@ -27,7 +27,7 @@ test("a draft waits for a person, and then it's published once", async (t) => {
   const run = await start();
   assert.equal(run.state, "review");
   assert.deepEqual(blog.posts(), []);
-  // Nothing is to fix, so that fact is listed without a value: a card can still offer to fill it in.
+  // Nothing is to fix, so that fact is listed without a value: a view can still offer to fill it in.
   assert.deepEqual(engine.show(run.id, user).view.fields.find(({ name }) => name === "to_fix"), { name: "to_fix", label: "Fix this first", type: "text?" });
   const done = await press(run, "publish");
   assert.equal(done.state, "done");
@@ -36,7 +36,7 @@ test("a draft waits for a person, and then it's published once", async (t) => {
   assert.deepEqual(blog.posts(), [{ at: "1970-01-01T00:00:00.000Z", slug: "hello", ...draft }]);
 });
 
-test("what's published is what the card showed after the last change", async (t) => {
+test("what's published is what the view showed after the last change", async (t) => {
   const { blog, start, press, value } = setUp(t);
   const changed = await press(await start(), "save_changes", { title: "  Hello again ", text: "Better.", summary: "", link: "" });
   assert.equal(value(changed, "title"), "Hello again");

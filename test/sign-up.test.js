@@ -57,7 +57,7 @@ test("a customer chooses, pays and is saved", async (t) => {
   assert.deepEqual(saved, { ...ana, plan: "Starter", tokens: "10 million", checkout });
 });
 
-test("for every choice, the parts that are paid add up to the total on the card", () => {
+test("for every choice, the parts that are paid add up to the total on the view", () => {
   const { input, run } = tools["order.add_up"];
   let checked = 0;
   for (const country of input.country) {
@@ -155,12 +155,12 @@ test("the same email address is never saved twice", async (t) => {
   assert.deepEqual([crm.customers()[0].customer, crm.customers()[0].plan], [customer, "Team"]);
 });
 
-test("no card or input of this flow asks for a card number", () => {
-  const asked = [signUp.manifest.input, ...Object.values(signUp.cards).flatMap(({ actions }) => Object.values(actions))].flatMap(Object.keys);
+test("no view or input of this flow asks for a card number", () => {
+  const asked = [signUp.manifest.input, ...Object.values(signUp.views).flatMap(({ actions }) => Object.values(actions))].flatMap(Object.keys);
   assert.deepEqual([...new Set(asked)].sort(), ["country", "email", "name", "plan", "tokens"]);
 });
 
-test("a client without cards reads the choices, and can pass on an answer", async (t) => {
+test("a client without views reads the choices, and can pass on an answer", async (t) => {
   const { engine } = setUp(t);
   const mcp = createMcp({ engine, page: "", userOf: () => user });
   const call = async (name, input) => {
