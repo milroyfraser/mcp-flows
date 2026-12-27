@@ -13,7 +13,7 @@ import { createEngine, createMcp, defineFlow, loadFlow, openStore } from "../src
 const followUp = await loadFlow(`${import.meta.dirname}/../flows/failed-payment`);
 const changed = (change) => {
   const { always, ...rules } = followUp.rules;
-  return defineFlow({ ...structuredClone(followUp.manifest), ...change }, { tools: followUp.tools, cards: followUp.cards, rules });
+  return defineFlow({ ...structuredClone(followUp.manifest), ...change }, { tools: followUp.tools, views: followUp.views, rules });
 };
 const DAY = 86_400_000;
 const secret = "made-up-secret";
@@ -110,10 +110,10 @@ test("an event can't move a person's line", async (t) => {
       ...structuredClone(followUp.manifest),
       permissions: { ...followUp.manifest.permissions, "event:payments": "go on" },
       start: "ask",
-      states: { ask: { type: "wait", title: "Go on?", card: "ask", time_limit: "1d" }, done: { type: "end", title: "Done" } },
+      states: { ask: { type: "wait", title: "Go on?", view: "ask", time_limit: "1d" }, done: { type: "end", title: "Done" } },
       lines: [{ from: "ask", to: "done", who: "event:payments", action: "go_on" }],
     },
-    { cards: { ask: { shows: {}, actions: { go_on: {} }, text: () => "Go on?" } } },
+    { views: { ask: { shows: {}, actions: { go_on: {} }, text: () => "Go on?" } } },
   );
   const { engine, post } = await setUp(t, { flows: [asking] });
   await post(failed());
@@ -261,7 +261,7 @@ test("the newest version gets the event, and one event has one flow", async (t) 
   assert.equal((await begin()).version, "1.10.0");
   // Where the newest has no starts_on, the event isn't wanted any more.
   const { starts_on, ...manifest } = followUp.manifest;
-  const closed = await setUp(t, { flows: [older, defineFlow({ ...manifest, version: "2.0.0", starts: ["payments:support"] }, { tools: followUp.tools, cards: {}, rules: { wasPaid: followUp.rules.wasPaid, stillUnpaid: followUp.rules.stillUnpaid } })] });
+  const closed = await setUp(t, { flows: [older, defineFlow({ ...manifest, version: "2.0.0", starts: ["payments:support"] }, { tools: followUp.tools, views: {}, rules: { wasPaid: followUp.rules.wasPaid, stillUnpaid: followUp.rules.stillUnpaid } })] });
   assert.deepEqual(await closed.post(failed()), [200, "ok"]);
   assert.equal(closed.engine.runs().length, 0);
 
