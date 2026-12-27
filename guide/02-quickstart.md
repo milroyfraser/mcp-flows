@@ -8,7 +8,7 @@
 
 ## Introduction
 
-You'll make a small flow in five minutes: someone asks for a day off, code checks the day, and a manager decides on a card. You need Node 24 or newer.
+You'll make a small flow in five minutes: someone asks for a day off, code checks the day, and a manager decides on a view. You need Node 24 or newer.
 
 ## Get the code
 
@@ -41,7 +41,7 @@ Make a folder `flows/day-off`, with this in `flow.json`. It holds the steps, the
     "review": {
       "type": "wait",
       "title": "Can they have this day off?",
-      "card": "request",
+      "view": "request",
       "takes": { "name": "input.name", "day": "input.day", "weekday": "check_day.weekday", "reason": "input.reason" },
       "time_limit": "3d"
     },
@@ -59,7 +59,7 @@ Make a folder `flows/day-off`, with this in `flow.json`. It holds the steps, the
 
 ## Write the code it names
 
-This goes in `index.js`, next to it: one tool, one rule and one card.
+This goes in `index.js`, next to it: one tool, one rule and one view.
 
 ```js
 export const tools = {
@@ -80,7 +80,7 @@ export const rules = {
   isWeekend: ({ check_day }) => check_day.weekend,
 };
 
-export const cards = {
+export const views = {
   request: {
     shows: { name: "string", day: "date", weekday: "string", reason: "text?" },
     actions: { approve: {}, refuse: { why: "text" } },
