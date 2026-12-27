@@ -11,7 +11,7 @@ import { CARD, CODE } from "../src/mcp.js";
 import { letIn, saidBy, signIn } from "./tools/sign-in.js";
 
 const refund = await loadFlow(`${import.meta.dirname}/fixtures/refund`);
-const user = { id: "ana", roles: ["clerk", "manager", "operator"] };
+const user = { id: "ana", permissions: ["refunds:request", "refunds:approve", "refunds:support"] };
 
 // Sends one message, and gives the answer whether it comes as JSON or as a stream.
 async function send(address, method, params, token = "none") {
