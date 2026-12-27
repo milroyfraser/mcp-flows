@@ -20,12 +20,15 @@ const isText = (value) => typeof value === "string" && value.trim() !== "";
 const ID = /^[a-z][a-z0-9_]{0,39}$/;
 const FLOW = /^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)*$/;
 const VERSION = /^\d+\.\d+\.\d+$/;
+// A permission is named like an OAuth scope: a thing, a colon and what may be done with it.
+const PERMISSION = /^[a-z][a-z0-9_]*(?:[.:-][a-z0-9_]+)*$/;
+export const isPermission = (name) => typeof name === "string" && name.length <= 60 && name.includes(":") && PERMISSION.test(name);
 const LABELS = ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"];
 
 // What each part of the file can hold. Anything else is refused, so a misspelled word is
 // found here and not at run time.
 const PARTS = {
-  file: ["format", "flow", "version", "title", "description", "input", "starts", "starts_on", "unique", "owner", "start", "states", "lines"],
+  file: ["format", "flow", "version", "title", "description", "input", "permissions", "starts", "starts_on", "unique", "owner", "start", "states", "lines"],
   starts_on: ["connection", "event"],
   work: ["type", "title", "tool", "takes"],
   wait: ["type", "title", "card", "takes", "time_limit", "on_timeout", "without_person"],
@@ -100,10 +103,11 @@ export function mapProblems({ manifest, tools, rules, cards }) {
   if (!VERSION.test(manifest.version ?? "")) problems.push("The flow needs a version, such as 1.0.0.");
   if (!isText(manifest.title)) problems.push("The flow needs a title.");
   if (!isText(manifest.description)) problems.push("The flow needs a description.");
-  if (!isText(manifest.owner) || manifest.owner === "system") problems.push("The flow needs an owner: the role that helps a run that's stuck.");
+  if (!isText(manifest.owner) || manifest.owner === "system") problems.push("The flow needs an owner: the permission to help a run that's stuck.");
+  problems.push(...permissionProblems(manifest, tools));
   problems.push(...uniqueProblems(manifest, cards));
   // When an event starts it, there may be no person who can.
-  if (!(manifest.starts === undefined && manifest.starts_on !== undefined) && (!Array.isArray(manifest.starts) || !manifest.starts.length || !manifest.starts.every(isText))) problems.push("The flow needs a list of who can start it, or starts_on.");
+  if (!(manifest.starts === undefined && manifest.starts_on !== undefined) && (!Array.isArray(manifest.starts) || !manifest.starts.length || !manifest.starts.every(isText))) problems.push("The flow needs a list of the permissions that can start it, or starts_on.");
   if (manifest.starts_on !== undefined) {
     if (!isObject(manifest.starts_on)) problems.push("starts_on must name a connection and an event.");
     else {
@@ -250,8 +254,8 @@ export const limitExceptions = ({ manifest }) => manifest.lines.filter(({ limit_
 
 // Whether moving on from one of these states can lead to something that can't be undone before
 // another person looks. Such a move needs a press on a real card. See engine.js.
-// On a run that was handed over, a marked step is no stop either: `handed` holds the roles whose
-// choices were given away, and the lines of those roles are followed from each marked step.
+// On a run that was handed over, a marked step is no stop either: `handed` holds the permissions whose
+// choices were given away, and the lines of those permissions are followed from each marked step.
 export function isFinal({ manifest, tools }, ids, handed = null) {
   const marks = handed === null ? [] : Object.entries(manifest.states).filter(([, state]) => markOf(state));
   const edges = [
@@ -308,6 +312,22 @@ function canMiss({ manifest, tools, cards }, paths, id) {
     ...Object.entries(manifest.states).filter(([, { on_timeout }]) => on_timeout).map(([from, { on_timeout }]) => [from, on_timeout]),
   ];
   return reach([manifest.start], edges).has(id);
+}
+
+// `permissions` says each permission the flow names in plain words, such as "approve a refund".
+// A person reads those words, so every permission that is used has them, and none is there for
+// nothing.
+function permissionProblems(manifest, tools) {
+  const { permissions } = manifest;
+  if (!isObject(permissions)) return ['The flow needs permissions: what each permission lets someone do, such as { "refunds:approve": "approve a refund" }.'];
+  const lines = Array.isArray(manifest.lines) ? manifest.lines.filter(isObject) : [];
+  const owners = Object.values(isObject(tools) ? tools : {}).map((tool) => tool?.examplesOwner);
+  const used = new Set([...(Array.isArray(manifest.starts) ? manifest.starts : []), manifest.owner, ...lines.map(({ who }) => who), ...owners].filter((name) => isText(name) && name !== "system"));
+  const problems = [];
+  for (const name of new Set([...used, ...Object.keys(permissions)])) if (!isPermission(name)) problems.push(`"${name}" can't be a permission. A permission is in small letters, with a colon, such as refunds:approve.`);
+  for (const name of used) if (!isText(own(permissions, name))) problems.push(`The permission "${name}" needs a line in permissions that says what it lets someone do.`);
+  for (const name of Object.keys(permissions)) if (!used.has(name)) problems.push(`The permission "${name}" is in permissions, but nothing in the flow uses it.`);
+  return problems;
 }
 
 // `takes` says where each field of a tool or a card comes from. A list of places means the

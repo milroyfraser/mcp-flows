@@ -19,14 +19,16 @@ async function setUp(t, { address } = {}) {
   const connections = { database: { find: () => ({ known: true }) }, payments: { refund: () => ({ refund_id: "r-1" }) } };
   const engine = createEngine({ store, flows: [refund], environment: { name: "sandbox", connections }, now });
   const users = createUsers({ store, now });
-  const keys = { ana: users.add("ana", ["clerk"]), kim: users.add("kim", ["manager"]), root: users.add("root", ["all"]) };
+  const keys = { ana: users.add("ana", ["refunds:request"]), kim: users.add("kim", ["refunds:approve"]), root: users.add("root", ["all"]) };
   const login = {};
-  const mcp = createMcp({ engine, page: "<p>card</p>", userOf: (context) => context.http.authInfo.extra.user });
+  // What each call was let in with, so a test can see what its token carried.
+  const seen = [];
+  const mcp = createMcp({ engine, page: "<p>card</p>", userOf: (context) => (seen.push(context.http.authInfo), context.http.authInfo.extra.user) });
   const http = createHttp({ mcp, engine, web: createWeb({ engine }), login });
   await new Promise((done) => http.listen(0, "127.0.0.1", done));
   t.after(() => (http.close(), http.closeAllConnections()));
   const base = `http://localhost:${http.address().port}`;
-  Object.assign(login, createLogin({ store, address: address ?? base, everyRole: () => ["clerk", "manager", "operator"], now }));
+  Object.assign(login, createLogin({ store, address: address ?? base, everyPermission: () => ["refunds:request", "refunds:approve", "refunds:support"], now }));
   const call = async (token, name, input = {}) => {
     const response = await fetch(`${base}/mcp`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", Authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: input } }) });
     const text = await response.text();
@@ -35,7 +37,7 @@ async function setUp(t, { address } = {}) {
   };
   const start = (token) => call(token, "start_test_refund", { order_id: "o-1", amount: { cents: 9000, currency: "EUR" } });
   const tokens = (fields) => fetch(`${base}/oauth/token`, form(fields)).then(async (response) => ({ status: response.status, ...(await response.json()) }));
-  return { base, store, engine, users, keys, call, start, tokens, later: (ms) => (time += ms) };
+  return { base, store, engine, users, keys, call, start, tokens, seen, later: (ms) => (time += ms) };
 }
 
 test("an AI client signs a person in, and each call then carries who they are", async (t) => {
@@ -81,9 +83,29 @@ test("an AI client signs a person in, and each call then carries who they are", 
   assert.deepEqual(await flowsFor(ana.access_token), ["test.refund"]);
   assert.deepEqual(await flowsFor(kim.access_token), []);
   assert.equal(await flowsFor("no-such-token"), 401);
-  // Who has every role may, as themselves.
+  // Who has every permission may, as themselves.
   const root = await signIn(base, keys.root);
   assert.equal(engine.run((await start(root.access_token)).structuredContent.view.run).started_by, "root");
+});
+
+test("a token's scopes are the permissions its person holds", async (t) => {
+  const { base, users, keys, call, seen } = await setUp(t);
+  const every = ["refunds:request", "refunds:approve", "refunds:support"];
+  // The server says which scopes there are: the permissions the loaded flows name.
+  assert.deepEqual((await (await fetch(`${base}/.well-known/oauth-authorization-server`)).json()).scopes_supported, every);
+  assert.deepEqual((await (await fetch(`${base}/.well-known/oauth-protected-resource/mcp`)).json()).scopes_supported, every);
+  const scopesOf = async (token) => (await call(token, "flows_runs"), seen.at(-1).scopes);
+
+  const ana = await signIn(base, keys.ana);
+  assert.equal(ana.scope, "refunds:request");
+  assert.deepEqual(await scopesOf(ana.access_token), ["refunds:request"]);
+  // Who has every permission gets each one by its name.
+  const root = await signIn(base, keys.root);
+  assert.equal(root.scope, every.join(" "));
+  assert.deepEqual(await scopesOf(root.access_token), every);
+  // They are read at every call, so the same token carries what its person holds now.
+  users.setPermissions("ana", ["refunds:approve", "refunds:support"]);
+  assert.deepEqual(await scopesOf(ana.access_token), ["refunds:approve", "refunds:support"]);
 });
 
 test("a code works once and needs its proof, and a refresh token changes at every use", async (t) => {
@@ -191,7 +213,7 @@ test("a client's address is taken however it's written, and a page of another si
   assert.ok((await call(token, "flows_runs")).content);
 });
 
-test("stopping a user, or giving a new key, ends what was signed in, and roles count at once", async (t) => {
+test("stopping a user, or giving a new key, ends what was signed in, and permissions count at once", async (t) => {
   const { base, users, keys, call, start, tokens } = await setUp(t);
   const cookieOf = async (key) => (await fetch(`${base}/flows/sign-in`, form({ key }))).headers.get("set-cookie")?.split(";")[0];
   const sees = async (cookie) => (await fetch(`${base}/flows/flows`, { headers: { cookie } })).status;
@@ -199,9 +221,9 @@ test("stopping a user, or giving a new key, ends what was signed in, and roles c
   const cookie = await cookieOf(keys.ana);
   assert.equal(await sees(cookie), 200);
 
-  users.setRoles("ana", ["manager"]);
+  users.setPermissions("ana", ["refunds:approve"]);
   assert.equal((await start(ana.access_token)).error.message, "Tool start_test_refund not found");
-  users.setRoles("ana", ["all"]);
+  users.setPermissions("ana", ["all"]);
   assert.ok((await start(ana.access_token)).structuredContent.view);
 
   users.stop("ana");
@@ -210,7 +232,7 @@ test("stopping a user, or giving a new key, ends what was signed in, and roles c
   assert.equal((await tokens({ grant_type: "refresh_token", client_id: ana.client, refresh_token: ana.refresh_token })).error, "invalid_grant");
   assert.equal(await cookieOf(keys.ana), undefined);
   await assert.rejects(signIn(base, keys.ana), /403/);
-  assert.deepEqual(users.list().find(({ id }) => id === "ana"), { id: "ana", roles: ["all"], stopped: true });
+  assert.deepEqual(users.list().find(({ id }) => id === "ana"), { id: "ana", permissions: ["all"], stopped: true });
 
   // A new key lets them in again, and the old one stays dead.
   const key = users.newKey("ana");
@@ -263,20 +285,21 @@ test("behind https the cookie is only sent safely, and other addresses are refus
   assert.match((await fetch(`${base}/flows/sign-in`, form({ key: keys.kim }))).headers.get("set-cookie"), /; Secure$/);
   assert.equal((await (await fetch(`${base}/.well-known/oauth-authorization-server`)).json()).issuer, "https://flows.example");
   const store = openStore({ environment: "sandbox" });
-  for (const address of ["http://flows.example", "https://flows.example/here", "ftp://localhost", "http://[::1]:8170", "flows.example"]) assert.throws(() => createLogin({ store, address, everyRole: () => [] }), address === "flows.example" ? TypeError : { code: "bad_address" });
+  for (const address of ["http://flows.example", "https://flows.example/here", "ftp://localhost", "http://[::1]:8170", "flows.example"]) assert.throws(() => createLogin({ store, address, everyPermission: () => [] }), address === "flows.example" ? TypeError : { code: "bad_address" });
 });
 
-test("the list of users takes proper names and roles, and never uses a name twice", () => {
+test("the list of users takes proper names and permissions, and never uses a name twice", () => {
   const users = createUsers({ store: openStore({ environment: "sandbox" }) });
-  for (const name of ["", "Ana", "1ana", "ana smith", "system", "a".repeat(41), undefined]) assert.throws(() => users.add(name, ["clerk"]), { code: "bad_user" }, String(name));
-  for (const roles of [[], ["Clerk"], ["system"], ["clerk", ""]]) assert.throws(() => users.add("ana", roles), { code: "bad_user" }, String(roles));
-  assert.match(users.add("ana", ["clerk", "clerk", "manager"]), /^[\w-]{43}$/);
-  assert.throws(() => users.add("ana", ["clerk"]), { code: "user_exists" });
+  for (const name of ["", "Ana", "1ana", "ana smith", "system", "a".repeat(41), undefined]) assert.throws(() => users.add(name, ["refunds:request"]), { code: "bad_user" }, String(name));
+  // A permission is named like refunds:approve. A bare word, as a role was, is not one.
+  for (const permissions of [[], ["Refunds:approve"], ["system"], ["clerk"], ["refunds:"], [":approve"], ["refunds approve"], [`refunds:${"a".repeat(60)}`], ["refunds:request", ""]]) assert.throws(() => users.add("ana", permissions), { code: "bad_user" }, String(permissions));
+  assert.match(users.add("ana", ["refunds:request", "refunds:request", "refunds:approve"]), /^[\w-]{43}$/);
+  assert.throws(() => users.add("ana", ["refunds:request"]), { code: "user_exists" });
   users.stop("ana");
-  assert.throws(() => users.add("ana", ["clerk"]), { code: "user_exists" });
-  for (const work of [() => users.stop("bo"), () => users.newKey("bo"), () => users.setRoles("bo", ["clerk"])]) assert.throws(work, { code: "no_user" });
-  assert.throws(() => users.setRoles("ana", []), { code: "bad_user" });
-  assert.deepEqual(users.list(), [{ id: "ana", roles: ["clerk", "manager"], stopped: true }]);
+  assert.throws(() => users.add("ana", ["refunds:request"]), { code: "user_exists" });
+  for (const work of [() => users.stop("bo"), () => users.newKey("bo"), () => users.setPermissions("bo", ["refunds:request"])]) assert.throws(work, { code: "no_user" });
+  assert.throws(() => users.setPermissions("ana", []), { code: "bad_user" });
+  assert.deepEqual(users.list(), [{ id: "ana", permissions: ["refunds:request", "refunds:approve"], stopped: true }]);
 });
 
 test("npm run user keeps the list from the command line", (t) => {
@@ -285,20 +308,27 @@ test("npm run user keeps the list from the command line", (t) => {
   const { FLOWS_ENVIRONMENT, ...env } = process.env;
   const user = (...words) => spawnSync(process.execPath, [join(import.meta.dirname, "../src/user.js"), ...words], { env: { ...env, FLOWS_DATA: folder }, encoding: "utf8" });
   assert.equal(user("list").stdout, "There are no users yet.\n");
-  const added = user("add", "ana", "editor", "author");
+  const added = user("add", "ana", "posts:publish", "posts:write");
   assert.match(added.stdout, /^Added ana, in sandbox\.\nTheir sign-in key: [\w-]{43}\n/);
   assert.equal(user("add", "kim", "all").status, 0);
-  assert.equal(user("roles", "ana", "editor").status, 0);
+  assert.equal(user("permissions", "ana", "posts:publish").status, 0);
   assert.equal(user("stop", "kim").status, 0);
-  assert.equal(user("list").stdout, "ana: editor\nkim: all (stopped)\n");
+  assert.equal(user("list").stdout, "ana: posts:publish\nkim: all (stopped)\n");
   assert.match(user("key", "kim").stdout, /new key.*\n.*key: [\w-]{43}\n/);
-  assert.equal(user("list").stdout, "ana: editor\nkim: all\n");
-  for (const words of [[], ["add", "ana"], ["add"], ["list", "ana", "x"], ["stop"], ["stop", "ana", "editor"], ["remove", "ana"]]) {
+  assert.equal(user("list").stdout, "ana: posts:publish\nkim: all\n");
+  for (const words of [[], ["add", "ana"], ["add"], ["list", "ana", "x"], ["stop"], ["stop", "ana", "posts:publish"], ["roles", "ana", "posts:publish"], ["remove", "ana"]]) {
     const { status, stderr } = user(...words);
     assert.equal(status, 1, words.join(" "));
     assert.match(stderr, /Say what to do/);
   }
-  const twice = user("add", "ana", "editor");
+  // A bare word, as a role was, is no permission.
+  for (const words of [["add", "bo", "editor"], ["permissions", "ana", "Posts:publish"], ["permissions", "ana", "system"]]) {
+    const { status, stderr } = user(...words);
+    assert.equal(status, 1, words.join(" "));
+    assert.match(stderr, /can't be a permission\. A permission is in small letters, with a colon, such as refunds:approve\./);
+  }
+  assert.equal(user("list").stdout, "ana: posts:publish\nkim: all\n");
+  const twice = user("add", "ana", "posts:publish");
   assert.equal(twice.status, 1);
   assert.match(twice.stderr, /already/);
   assert.match(user("stop", "bo").stderr, /no user called bo/);
