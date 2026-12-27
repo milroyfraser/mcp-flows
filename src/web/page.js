@@ -1,6 +1,6 @@
-// The web page: the list of runs, and one run with its card and history. It holds no rules.
-// The card is the same page an AI client shows (src/card), in a frame, and this page plays
-// the client for it: it passes the card's calls on to the server. See src/web.js.
+// The web page: the list of runs, and one run with its view and history. It holds no rules.
+// The view is the same page an AI client shows (src/view), in a frame, and this page plays
+// the client for it: it passes the view's calls on to the server. See src/web.js.
 //
 // Everything from a run is set as text, never as HTML.
 
@@ -9,9 +9,9 @@
   const STATUS = { waiting: "Waiting", working: "Working", needs_person: "Needs a person", ended: "Finished", unknown: "Can't be shown" };
   const base = location.pathname.replace(/\/+$/, "");
   const root = document.getElementById("page");
-  // What's open: a run, or the form that starts a flow (`start`). `frame` holds its card.
+  // What's open: a run, or the form that starts a flow (`start`). `frame` holds its view.
   let open = null;
-  let card = null;
+  let viewPage = null;
   let list = { runs: null, flows: null, more: 0, problem: "", you: "" };
 
   /* ---------- Talking to the server ---------- */
@@ -22,38 +22,49 @@
     if (response.status === 401) location.reload();
     return { ok: response.ok, ...(await response.json()) };
   }
-  // An answer of the server, as the result of a tool that the card knows.
+  // An answer of the server, as the result of a tool that the view knows.
   const resultOf = ({ ok, view, code, refused, message }) => (ok && view ? { structuredContent: { view }, _meta: { [CODE]: code } } : { isError: true, structuredContent: { refused, message: message ?? "Something went wrong." } });
-  // A flow's start, as a card with one button. The button only works for a flow that can start with nothing.
-  const formOf = ({ flow, title, fields }) => ({ structuredContent: { view: { run: `new:${flow}`, step: 0, flow: "Start a flow", state: "new", title, status: "waiting", fields: [], problem: fields.some(({ type }) => Array.isArray(type) || !type.endsWith("?")) ? "This flow starts with values, and a card takes them from a chat. This page has no chat yet, so start it from an AI client." : null, actions: [{ name: "start", label: "Start", fields, final: false, blocked: false }], text: title } } });
+  // A flow's start, as a view with one button. The button only works for a flow that can start with nothing.
+  const formOf = ({ flow, title, fields }) => ({ structuredContent: { view: { run: `new:${flow}`, step: 0, flow: "Start a flow", state: "new", title, status: "waiting", fields: [], problem: fields.some(({ type }) => Array.isArray(type) || !type.endsWith("?")) ? "This flow starts with values, and a view takes them from a chat. This page has no chat yet, so start it from an AI client." : null, actions: [{ name: "start", label: "Start", fields, final: false, blocked: false }], text: title } } });
 
-  /* ---------- Playing the client for the card ---------- */
+  /* ---------- Playing the client for the view ---------- */
 
-  const toCard = (here, message) => here === open && here.frame?.contentWindow?.postMessage({ jsonrpc: "2.0", ...message }, "*");
+  const toView = (here, message) => here === open && here.frame?.contentWindow?.postMessage({ jsonrpc: "2.0", ...message }, "*");
+  // Gives the view a step as a new result. A view never takes a newer step by itself: its
+  // host opens the run again, and on this page that is this. `step` is the step the view has.
+  function give(here, answer) {
+    if (answer.view) here.step = answer.view.step;
+    toView(here, { method: "ui/notifications/tool-result", params: resultOf(answer) });
+  }
 
   window.addEventListener("message", async ({ data, source }) => {
     const here = open;
     if (!here?.frame || source !== here.frame.contentWindow || data?.jsonrpc !== "2.0" || data.method === undefined) return;
     const { id, method, params } = data;
-    if (method === "ui/initialize") toCard(here, { id, result: { protocolVersion: "2026-01-26", hostInfo: { name: "mcp-flows-web", version: "0.1.0" }, hostCapabilities: {}, hostContext: {} } });
-    else if (method === "ui/notifications/initialized") toCard(here, { method: "ui/notifications/tool-result", params: here.first });
+    if (method === "ui/initialize") toView(here, { id, result: { protocolVersion: "2026-01-26", hostInfo: { name: "mcp-flows-web", version: "0.1.0" }, hostCapabilities: {}, hostContext: { "mcp-flows/chat": false } } });
+    else if (method === "ui/notifications/initialized") toView(here, { method: "ui/notifications/tool-result", params: here.first });
     else if (method === "ui/notifications/size-changed") here.frame.style.height = `${Math.max(0, Number(params?.height) || 0)}px`;
     else if (method === "tools/call") {
       try {
-        toCard(here, { id, result: await called(here, params.name, params.arguments ?? {}) });
+        const { result, newer } = await called(here, params.name, params.arguments ?? {});
+        toView(here, { id, result });
+        // The view asked where the run is, and it is at another step than the view has. The
+        // view now says that its step is done. This page has nobody to ask for the run, so it
+        // gives the view the newer step itself.
+        if (newer) give(here, newer);
       } catch {
-        toCard(here, { id, error: { code: -32000, message: "The server didn't answer." } });
+        toView(here, { id, error: { code: -32000, message: "The server didn't answer." } });
       }
     } else if (method === "ui/open-link") {
       if (/^https?:\/\//.test(params?.url)) window.open(params.url, "_blank", "noopener,noreferrer");
-      toCard(here, { id, result: {} });
-    } else if (id !== undefined) toCard(here, { id, result: {} });
+      toView(here, { id, result: {} });
+    } else if (id !== undefined) toView(here, { id, result: {} });
   });
 
   async function called(here, name, { step, action, data, code }) {
     const isPress = name === "flows_press";
     // The form has nothing to look up.
-    if (here.start && !isPress) return here.first;
+    if (here.start && !isPress) return { result: here.first };
     here.busy += isPress;
     here.lost.hidden = true;
     try {
@@ -63,7 +74,10 @@
         if (here === open) window.history.replaceState(null, "", `#run/${here.run}`);
       }
       took(here, answer);
-      return resultOf(answer);
+      const moved = Boolean(answer.ok && answer.view) && answer.view.step !== here.step;
+      // A view follows its own press, so the step that press led to is the one it has.
+      if (isPress && moved) here.step = answer.view.step;
+      return { result: resultOf(answer), newer: !isPress && moved ? answer : null };
     } catch (error) {
       // The run may have started all the same, and the form can't know.
       if (here.start) here.lost.hidden = false;
@@ -74,8 +88,7 @@
   }
 
   // Keeps what the server said about the open run.
-  function took(here, { view, history }) {
-    if (view) here.step = view.step;
+  function took(here, { history }) {
     if (!history || here !== open) return;
     const grew = history.length !== here.history?.length;
     here.history = history;
@@ -90,17 +103,16 @@
     if (here.start || here.busy || !here.frame || here.left) return;
     const answer = await api(`/runs/${encodeURIComponent(here.run)}`).catch(() => null);
     if (here !== open || here.busy) return;
-    // The run went on, and this person has no part in it any more: the card and the history go.
+    // The run went on, and this person has no part in it any more: the view and the history go.
     if (answer?.refused === "no_run") {
       here.left = true;
       here.history = [];
       drawHistory(here);
-      return toCard(here, { method: "ui/notifications/tool-result", params: resultOf(answer) });
+      return give(here, answer);
     }
     if (!answer?.ok) return;
-    const moved = answer.view && answer.view.step !== here.step;
     took(here, answer);
-    if (moved) toCard(here, { method: "ui/notifications/tool-result", params: resultOf(answer) });
+    if (answer.view && answer.view.step !== here.step) give(here, answer);
   }
 
   /* ---------- Drawing ---------- */
@@ -124,7 +136,7 @@
     ["watching", "Watching"],
     ["finished", "Finished"],
   ];
-  const rowOf = (run) => make("li", {}, make("a", { href: `#run/${encodeURIComponent(run.id)}` }, make("span", { class: "name", text: `${run.flow}: ${run.title}` }), make("span", { class: `status ${run.status}`, text: STATUS[run.status] ?? run.status }), make("span", { class: "note", text: `Started ${when(run.started_at)} by ${run.started_by}${run.group !== "for_you" && run.waits_for_words?.length ? `. Waits for someone who may ${run.waits_for_words.join(" or ")}` : ""}` })));
+  const rowOf = (run) => make("li", {}, make("a", { href: `#run/${encodeURIComponent(run.id)}` }, make("span", { class: "name", text: run.group !== "for_you" && run.status === "waiting" ? run.flow : `${run.flow}: ${run.title}` }), make("span", { class: `status ${run.status}`, text: STATUS[run.status] ?? run.status }), make("span", { class: "note", text: `Started ${when(run.started_at)} by ${run.started_by}${run.group !== "for_you" && run.waits_for_words?.length ? `. Waits for someone who may ${run.waits_for_words.join(" or ")}` : ""}` })));
 
   function drawList() {
     const { runs, flows, more, problem, you } = list;
@@ -206,21 +218,21 @@
         const answer = await api(`/runs/${encodeURIComponent(here.run)}`);
         if (here !== open) return;
         took(here, answer);
-        if (answer.ok && answer.view) here.first = resultOf(answer);
+        if (answer.ok && answer.view) Object.assign(here, { first: resultOf(answer), step: answer.view.step });
         else problem = answer.message ?? "Something went wrong.";
       }
     } catch {
       problem = "The server didn't answer.";
     }
     try {
-      if (!problem) card ??= await (await fetch(`${base}/card`)).text();
+      if (!problem) viewPage ??= await (await fetch(`${base}/view`)).text();
     } catch {
       problem = "The server didn't answer.";
     }
     if (here !== open) return;
     if (problem) return place.replaceChildren(make("p", { class: "alert", role: "alert", text: problem }));
-    // The frame may run the card's script and nothing else, and it can't reach into this page.
-    here.frame = make("iframe", { class: "card", title: "The card of this run", sandbox: "allow-scripts", srcdoc: card });
+    // The frame may run the view's script and nothing else, and it can't reach into this page.
+    here.frame = make("iframe", { class: "view", title: "The view of this run", sandbox: "allow-scripts", srcdoc: viewPage });
     place.replaceChildren(here.frame);
   }
 
