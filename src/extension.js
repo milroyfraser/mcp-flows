@@ -46,9 +46,9 @@ export function refusalFor(error, context) {
 // `userOf` gives the person behind a request, as for the tools.
 export function flowsExtension({ engine, userOf, onProblem = () => {} }) {
   const newest = () => [...newestOf(engine.flows()).values()];
-  const mayStart = (user) => newest().filter(({ manifest }) => manifest.starts?.some((role) => user.roles.includes(role)));
-  // Someone has to do with a flow when one of their roles is named in it.
-  const rolesOf = ({ manifest }) => new Set([...(manifest.starts ?? []), manifest.owner, ...manifest.lines.map(({ who }) => who)]);
+  const mayStart = (user) => newest().filter(({ manifest }) => manifest.starts?.some((permission) => user.permissions.includes(permission)));
+  // Someone has to do with a flow when one of their permissions is named in it.
+  const permissionsOf = ({ manifest }) => new Set([...(manifest.starts ?? []), manifest.owner, ...manifest.lines.map(({ who }) => who)]);
 
   const listed = (definition) => {
     const { flow, version, title, description, input, states } = definition.manifest;
@@ -68,8 +68,8 @@ export function flowsExtension({ engine, userOf, onProblem = () => {} }) {
   // A step, as section 7 has it. The proof goes only to a client that said it keeps it from the model.
   function stepOf(id, user, context) {
     const { view, code } = engine.show(id, user);
-    const { waits_for: waitsFor, handed_over: handedOver, ...rest } = view;
-    return { step: { ...rest, waitsFor, handedOver }, ...(named(context)?.proof === true ? { _meta: { [FLOWS]: { proof: code } } } : {}) };
+    const { waits_for: waitsFor, waits_for_words: waitsForWords, handed_over: handedOver, ...rest } = view;
+    return { step: { ...rest, waitsFor, waitsForWords, handedOver }, ...(named(context)?.proof === true ? { _meta: { [FLOWS]: { proof: code } } } : {}) };
   }
 
   const answer = (work) => async (params, context) => {
@@ -110,7 +110,7 @@ export function flowsExtension({ engine, userOf, onProblem = () => {} }) {
           const definition = version === undefined ? latest : engine.flows().find(({ manifest }) => manifest.flow === name && manifest.version === version);
           // A flow that has nothing to do with this person is not theirs to look at. The newest
           // version says who that is, also for an older map.
-          if (!definition || ![...rolesOf(latest)].some((role) => user.roles.includes(role))) throw new Refusal(404, "no_flow", "There's no such flow.");
+          if (!definition || ![...permissionsOf(latest)].some((permission) => user.permissions.includes(permission))) throw new Refusal(404, "no_flow", "There's no such flow.");
           return { flow: publicPart(definition) };
         }),
       );
@@ -153,10 +153,10 @@ export function flowsExtension({ engine, userOf, onProblem = () => {} }) {
             const base = { run: id, group: kind, startedBy: started_by, startedAt: started_at, changedAt: changed_at, endedAt: ended_at };
             try {
               const { view } = engine.show(id, user);
-              return { ...base, flow: view.flow, title: view.title, status: view.status, waitsFor: view.waits_for };
+              return { ...base, flow: view.flow, title: view.title, status: view.status, waitsFor: view.waits_for, waitsForWords: view.waits_for_words };
             } catch (error) {
               if (!(error instanceof Refusal && error.code === "version_missing")) throw error;
-              return { ...base, flow: run.flow, title: "Its flow version isn't loaded", status: "unknown", waitsFor: [] };
+              return { ...base, flow: run.flow, title: "Its flow version isn't loaded", status: "unknown", waitsFor: [], waitsForWords: [] };
             }
           });
           return { runs, more: Math.max(0, all.length - MOST) };

@@ -56,7 +56,7 @@ export const tools = {
     deterministic: false,
     data: "local_only",
     model: "ollama/gemma4:12b",
-    examplesOwner: "support",
+    examplesOwner: "refunds:support",
     examples,
     // The first question also loads the model, which takes a while.
     time_limit: "2m",

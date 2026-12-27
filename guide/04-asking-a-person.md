@@ -40,10 +40,10 @@ actions: { approve: {}, refuse: { why: "text" } },
 Each button needs a line in the map that says who may press it and where it leads:
 
 ```json
-{ "from": "review", "to": "refused", "who": "manager", "action": "refuse" }
+{ "from": "review", "to": "refused", "who": "days_off:approve", "action": "refuse" }
 ```
 
-A person without the role `manager` doesn't get the button. If they try anyway, the server refuses.
+A person without the permission `days_off:approve` doesn't get the button. If they try anyway, the server refuses.
 
 `labels` gives a button or a fact other words. Without one, `order_id` is shown as "Order id".
 
@@ -113,8 +113,8 @@ isSmall: ({ request: { amount }, look_up, pay_small }) => underLimit({ amount },
 The choice has two lines, each with a rule. The first is only for an approval that nobody gave. The second is the one a manager's press takes:
 
 ```json
-{ "from": "review", "to": "pay_small", "who": "manager", "action": "approve", "rule": "approvedByItself" },
-{ "from": "review", "to": "pay_out", "who": "manager", "action": "approve", "rule": "canBePaid" },
+{ "from": "review", "to": "pay_small", "who": "refunds:approve", "action": "approve", "rule": "approvedByItself" },
+{ "from": "review", "to": "pay_out", "who": "refunds:approve", "action": "approve", "rule": "canBePaid" },
 ```
 
 The mark's rule and the rule on one of these lines must both say yes. So on a run that was handed over, a refund under 50 euro that can be paid is paid without the manager. A larger one waits for the manager, who can still approve it by hand.
@@ -135,10 +135,10 @@ A step without the mark always asks. No setting switches that off.
 **A person hands a run over**, with the button "Let it run without me" on the card:
 
 - It is one choice for one run, and it can't be undone. So it needs a press on the card itself. An AI client can't give itself that permission, or widen it later.
-- Only someone who could make every marked choice themselves can give them away. The run then makes only the choices of the roles that person held.
+- Only someone who could make every marked choice themselves can give them away. The run then makes only the choices of the permissions that person held.
 - On a run that was handed over, a choice that leads back to a marked step is final too, because nobody stands between it and what follows.
 - From then on, each marked step makes its choice and goes on. A rule on that choice still has the last word: when it says no, the step asks a person after all.
-- The run's history keeps who handed over, when, which steps and for which roles.
+- The run's history keeps who handed over, when, which steps and for which permissions.
 
 **The walks test it.** A walk with `"handed_over": true` hands its run over right after it starts. The walks only pass when every marked step went on without a person at least once.
 
