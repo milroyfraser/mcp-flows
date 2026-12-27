@@ -27,7 +27,7 @@ export const rules = {
   isKnown: ({ look_up }) => look_up.known,
 };
 
-export const cards = {
+export const views = {
   approval: {
     shows: { order_id: "string", amount: "money" },
     actions: { approve: {}, reject: { reason: "text" }, change: { amount: "money" }, later: {} },

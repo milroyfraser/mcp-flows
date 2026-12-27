@@ -14,7 +14,7 @@
     "review": {
       "type": "wait",
       "title": "Approve the refund",
-      "card": "approval",
+      "view": "approval",
       "takes": { "order_id": "input.order_id", "amount": ["review.amount", "input.amount"] },
       "time_limit": "3d"
     },

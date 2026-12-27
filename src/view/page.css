@@ -1,0 +1,66 @@
+/* The client's own colours and fonts when it gives them, and quiet ones of our own when not. */
+:root {
+  color-scheme: light dark;
+  --ink: var(--color-text-primary, light-dark(#151e2f, #f5efe9));
+  --muted: var(--color-text-secondary, light-dark(#5c5354, #c9bdb5));
+  --page: var(--color-background-primary, light-dark(#ffffff, #1c1b1f));
+  --sunken: var(--color-background-secondary, light-dark(#f5f3f1, #26242a));
+  --line: var(--color-border-primary, light-dark(#8a8081, #7a706b));
+  --soft-line: light-dark(#151e2f1f, #ffffff24);
+  --action: light-dark(#1a1a1a, #f5efe9);
+  --on-action: light-dark(#ffffff, #1a1a1a);
+  --alert: light-dark(#8f1f2b, #ffa79c);
+  --alert-back: light-dark(#8f1f2b12, #ffa79c1a);
+  --good: light-dark(#0b5c68, #7fd4e0);
+  --sans: var(--font-sans, system-ui, sans-serif);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; font: 400 15px/1.55 var(--sans); color: var(--ink); background: var(--page); }
+main { padding: 20px; }
+h1 { margin: 2px 0 0; font-size: 19px; line-height: 1.35; font-weight: 600; text-wrap: balance; }
+.over { margin: 0; font-size: 13px; color: var(--muted); }
+.ended .over::after { content: " · finished"; color: var(--good); }
+/* A view that is still checking where its run is shows the step greyed. */
+.checking :is(.over, h1, .fields, .more) { opacity: .55; }
+.fields { display: grid; gap: 16px; margin-top: 18px; }
+.field { display: grid; gap: 5px; min-width: 0; }
+.label { font-size: 13px; font-weight: 600; color: var(--muted); }
+.value { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.value.long { max-height: 320px; overflow: auto; padding: 12px; border-radius: 8px; background: var(--sunken); }
+a { color: inherit; text-underline-offset: 3px; }
+input, textarea, select { width: 100%; min-height: 40px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px; font: inherit; color: inherit; background: var(--page); }
+input[type="checkbox"] { width: 20px; min-height: 20px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.choice { position: relative; display: flex; align-items: center; min-height: 40px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 999px; font-weight: 600; cursor: pointer; }
+.tiles .choice { min-height: 68px; padding: 14px 16px; border-radius: 12px; }
+.choice input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
+.choice:hover { background: var(--sunken); }
+.choice:has(input:checked) { border-color: var(--action); box-shadow: 0 0 0 1px var(--action); background: var(--sunken); }
+.tiles .choice:has(input:checked)::after { content: "\2713"; margin-left: auto; padding-left: 10px; }
+.chips .choice:has(input:checked) { color: var(--on-action); background: var(--action); }
+.choice:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
+.choice:has(input:disabled) { opacity: .45; cursor: default; }
+button.choice { justify-content: flex-start; text-align: left; }
+button.choice.proposed { border-color: var(--action); box-shadow: 0 0 0 1px var(--action); background: var(--sunken); }
+.tiles button.choice.proposed::after { content: "\2713"; margin-left: auto; padding-left: 10px; }
+.chips button.choice { justify-content: center; }
+.hold { position: relative; overflow: hidden; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.hold::before { content: ""; position: absolute; inset: 0; width: 0; background: var(--action); opacity: .18; }
+.hold.main::before { background: var(--on-action); opacity: .35; }
+.hold.holding::before, .hold.ready::before { width: 100%; transition: width .6s linear; }
+.hold.ready { outline: 2px solid var(--ink); outline-offset: 2px; }
+.hold span { position: relative; }
+textarea { min-height: 150px; max-height: 420px; resize: vertical; field-sizing: content; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.alert { margin: 16px 0 0; padding: 10px 14px; border-radius: 8px; color: var(--alert); background: var(--alert-back); white-space: pre-wrap; overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--soft-line); }
+button { min-height: 40px; padding: 8px 18px; border: 1px solid var(--line); border-radius: 999px; font: inherit; font-weight: 600; color: inherit; background: transparent; cursor: pointer; }
+button:hover:not(:disabled) { background: var(--sunken); }
+button.main { border-color: var(--action); color: var(--on-action); background: var(--action); }
+button.main:hover:not(:disabled) { background: var(--action); opacity: .88; }
+button:disabled { opacity: .45; cursor: default; }
+.note { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
+.more { margin-top: 16px; padding: 16px; border-radius: 8px; background: var(--sunken); }
+.more .actions { margin-top: 14px; padding-top: 0; border: 0; }
