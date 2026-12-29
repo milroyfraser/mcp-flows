@@ -29,18 +29,25 @@ let page = null;
 const viewPage = () => (page ??= fetch("/view.html").then((response) => response.text()));
 
 // The view of a run, in a frame that may run its script and nothing else.
-function View({ view, threadId }) {
+function View({ view, threadId, onPress }) {
   const frame = useRef(null);
   const host = useRef(null);
   const thread = useRef(threadId);
   thread.current = threadId;
+  const pressed = useRef(onPress);
+  pressed.current = onPress;
   const [html, setHtml] = useState(null);
   const [height, setHeight] = useState(0);
 
   useEffect(() => {
     host.current = createHost({
       send: (message) => frame.current?.contentWindow?.postMessage(message, "*"),
-      call: async (name, input) => (await fetch("/view", json({ threadId: thread.current, name, arguments: input }))).json(),
+      call: async (name, input) => {
+        const result = await (await fetch("/view", json({ threadId: thread.current, name, arguments: input }))).json();
+        // A press that worked moves the run, so what the model said under the view is out of date.
+        if (name === "flows_press" && !result?.isError) pressed.current?.();
+        return result;
+      },
       resize: setHeight,
       open: (url) => window.open(url, "_blank", "noopener,noreferrer"),
       theme: window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
@@ -58,7 +65,8 @@ function View({ view, threadId }) {
   return html ? <iframe ref={frame} className="view" title={`View: ${view.title}`} sandbox="allow-scripts" srcDoc={html} style={{ height }} /> : null;
 }
 
-function Part({ part, live, threadId }) {
+function Part({ part, live, threadId, old, onPress }) {
+  if (part.type === "text" && old) return null;
   if (part.type === "text") return <div className="text" dangerouslySetInnerHTML={{ __html: renderStreamingMarkdown(part.text) }} />;
   if (part.type === "dynamic-tool") {
     const state = { running: "…", complete: "done", error: "refused" }[part.state] ?? part.state;
@@ -69,13 +77,15 @@ function Part({ part, live, threadId }) {
       </p>
     );
   }
-  if (part.type === "data-view") return live ? <View view={part.data.view} threadId={threadId} /> : <p className="tool">The view of this run is further down.</p>;
+  if (part.type === "data-view") return live ? <View view={part.data.view} threadId={threadId} onPress={onPress} /> : <p className="tool">The view of this run is further down.</p>;
   return null;
 }
 
 const EXAMPLE = "Refund order 1004: 129 euro. It arrived broken.";
 
 function App() {
+  // Messages whose view took a press. The words under such a view told the person what to press.
+  const [pressed, setPressed] = useState(() => new Set());
   return (
     <Chat chat={{ endpoint: "/chat" }} connection={connection}>
       {({ messages, threadId, streaming, error, composer, isAwaitingNextPart, cancel }) => {
@@ -98,7 +108,16 @@ function App() {
                 <article key={message.key} className={message.role}>
                   {message.role === "user"
                     ? <p>{message.content}</p>
-                    : message.parts.map((part, index) => <Part key={index} part={part} threadId={threadId} live={part.type !== "data-view" || newest.get(part.data.view.run) === `${message.key}:${index}`} />)}
+                    : message.parts.map((part, index) => (
+                        <Part
+                          key={index}
+                          part={part}
+                          threadId={threadId}
+                          live={part.type !== "data-view" || newest.get(part.data.view.run) === `${message.key}:${index}`}
+                          old={pressed.has(message.key) && message.parts.slice(0, index).some((earlier) => earlier.type === "data-view")}
+                          onPress={() => setPressed((before) => new Set(before).add(message.key))}
+                        />
+                      ))}
                   {message.role === "assistant" && isAwaitingNextPart(message) && <p className="tool">Thinking…</p>}
                   {message.error && <p className="alert" role="alert">{message.error}</p>}
                 </article>
